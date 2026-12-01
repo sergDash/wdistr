@@ -1,7 +1,7 @@
 #!/usr/bin/fish
 # Сборка OpenCode 2 из тега и установка рядом с OpenCode 1.
 #
-# Версия обязательна: opencode2.fish 2.3.2 [--windows]
+# Версия обязательна: opencode2.fish 2.4.3 [--windows]
 # Патчи накладываются из ~/bin/opencode2-*.patch после очистки рабочей копии.
 #
 # Сборка идёт в отдельной рабочей копии ~/src/opencode-v2, чтобы не трогать
@@ -17,7 +17,7 @@ end
 
 if test -z "$VER"; or string match -q -- '-*' $VER
     echo "Укажите версию первым аргументом: opencode2.fish <версия> [--windows]" >&2
-    echo "Например: opencode2.fish 2.3.2" >&2
+    echo "Например: opencode2.fish 2.4.3" >&2
     exit 1
 end
 
