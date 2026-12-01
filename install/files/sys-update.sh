@@ -30,6 +30,13 @@ echo "  rc=$RC" >>"$LOG"
 # Код очистки на RC не влияет: наружу уходит код обновления.
 if [ "$RC" -eq 0 ]; then
     echo "+ очистка кэша pacman" >>"$LOG"
+    # Опыт 2026-11-29: pacman 7.1 при ParallelDownloads=5 оставляет после
+    # транзакции пустой каталог download-XXXXXX (0700, владелец alpm), даже
+    # если транзакция прошла успешно и качать было нечего. -Scc удаляет
+    # только файлы, поэтому на каждом каталоге писал «Это каталог» и
+    # возвращал 226…254. Здесь обновление уже прошло, каталог — мусор.
+    find /var/cache/pacman/pkg -mindepth 1 -maxdepth 1 -type d \
+        -name 'download-*' -exec rm -rf -- {} +
     yes | pacman -Scc >>"$LOG" 2>&1
     echo "  rc=$? (pacman -Scc)" >>"$LOG"
 fi
