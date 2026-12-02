@@ -317,7 +317,6 @@
         "qpwgraph",
         "qt6-multimedia-ffmpeg",
         "rsync",
-        "rtkit",
         "signal-desktop",
         "smartmontools",
         "solaar",
@@ -374,8 +373,7 @@
         "smartd",
         "systemd-resolved",
         "vboxservice",
-        "cups",
-        "rtkit-daemon"
+        "cups"
     ],
     "swap": {
         "algorithm": "zstd",

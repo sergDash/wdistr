@@ -333,14 +333,15 @@ else:
 # от хоста — lightdm сидит в 1280x800, setvideomodehint не применяется;
 # опыт 2026-10-18 на тестовой; пакет guest-utils в составе намеренно)
 # и cups (печать: иконка printers@cinnamon.org в панели есть всегда,
-# без запущенного cupsd она молчит — пожелание 2026-10-20),
-# rtkit-daemon (приоритет реального времени для звука: без него потоки
-# pipewire идут в SCHED_OTHER и трещат под нагрузкой — диагностика
-# 2026-12-02, карточка Cards/Звук - Щелчки под нагрузкой и RT-приоритет.md)
+# без запущенного cupsd она молчит — пожелание 2026-10-20).
+# rtkit-daemon убран 2026-12-02: rtkit 0.14 с pipewire 1.6.12 даёт
+# RT-потокам RLIMIT_RTTIME=0, и ядро убивает их SIGKILL — mpv
+# закрывался через секунду после старта (карточка
+# Cards/Звук - Щелчки под нагрузкой и RT-приоритет.md).
 services = cfg.get('services', [])
-svc_missing = [s for s in ('bluetooth', 'smartd', 'systemd-resolved', 'vboxservice', 'cups', 'rtkit-daemon') if s not in services]
+svc_missing = [s for s in ('bluetooth', 'smartd', 'systemd-resolved', 'vboxservice', 'cups') if s not in services]
 if not svc_missing:
-    ok(f'сервисы: bluetooth, smartd, systemd-resolved, vboxservice, cups, rtkit-daemon включены ({", ".join(services)})')
+    ok(f'сервисы: bluetooth, smartd, systemd-resolved, vboxservice, cups включены ({", ".join(services)})')
 else:
     fail(f'сервисы: нет {svc_missing}, services[] = {services}')
 
@@ -960,13 +961,13 @@ else:
     fail(f'opencode: файлов {len(oc_files)}, не хватает {missing_oc or "—"}, '
          f'патч 5 в opencode.fish = {v1_applies5}, шаблон копирования = {bin_glob}')
 
-# 53. rtkit: звук получает приоритет реального времени (решение
-# 2026-12-02). Без rtkit-daemon потоки pipewire и wireplumber остаются
-# в SCHED_OTHER, и под нагрузкой звук трещит — счётчик ERR в pw-top
-# растёт, в логе wireplumber «RTKit error: ServiceUnknown». Проверяем
-# обе половины: пакет (иначе юнита нет) и включённый сервис.
-if 'rtkit' in cfg.get('packages', []) and 'rtkit-daemon' in services:
-    ok('звук: rtkit в packages[] и rtkit-daemon в services[]')
+# 53. rtkit исключён (решение 2026-12-02, вечер). rtkit 0.14 вместе с
+# pipewire 1.6.12 зажимает rt.time.soft до 0: RT-потоки получают
+# RLIMIT_RTTIME=0, ядро шлёт SIGXCPU и затем SIGKILL — mpv закрывался
+# через секунду после старта. Проверяем, что пакет и служба не
+# вернулись в состав, иначе дефект вернётся.
+if 'rtkit' not in cfg.get('packages', []) and 'rtkit-daemon' not in services:
+    ok('звук: rtkit исключён из packages[] и services[] (опыт 2026-12-02)')
 else:
     fail(f'звук: rtkit в packages[] = {"rtkit" in cfg.get("packages", [])}, '
          f'rtkit-daemon в services[] = {"rtkit-daemon" in services}')
