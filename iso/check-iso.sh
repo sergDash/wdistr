@@ -334,14 +334,13 @@ else:
 # опыт 2026-10-18 на тестовой; пакет guest-utils в составе намеренно)
 # и cups (печать: иконка printers@cinnamon.org в панели есть всегда,
 # без запущенного cupsd она молчит — пожелание 2026-10-20).
-# rtkit-daemon убран 2026-12-02: rtkit 0.14 с pipewire 1.6.12 даёт
-# RT-потокам RLIMIT_RTTIME=0, и ядро убивает их SIGKILL — mpv
-# закрывался через секунду после старта (карточка
-# Cards/Звук - Щелчки под нагрузкой и RT-приоритет.md).
+# rtkit-daemon — выдача RT-приоритета (2026-12-02, второй заход):
+# без службы PipeWire сидит в SCHED_OTHER и под нагрузкой трещит.
+# Юнит Type=dbus, оживает по первому запросу, но держим включённым.
 services = cfg.get('services', [])
-svc_missing = [s for s in ('bluetooth', 'smartd', 'systemd-resolved', 'vboxservice', 'cups') if s not in services]
+svc_missing = [s for s in ('bluetooth', 'smartd', 'systemd-resolved', 'rtkit-daemon', 'vboxservice', 'cups') if s not in services]
 if not svc_missing:
-    ok(f'сервисы: bluetooth, smartd, systemd-resolved, vboxservice, cups включены ({", ".join(services)})')
+    ok(f'сервисы: bluetooth, smartd, systemd-resolved, rtkit-daemon, vboxservice, cups включены ({", ".join(services)})')
 else:
     fail(f'сервисы: нет {svc_missing}, services[] = {services}')
 
@@ -961,16 +960,28 @@ else:
     fail(f'opencode: файлов {len(oc_files)}, не хватает {missing_oc or "—"}, '
          f'патч 5 в opencode.fish = {v1_applies5}, шаблон копирования = {bin_glob}')
 
-# 53. rtkit исключён (решение 2026-12-02, вечер). rtkit 0.14 вместе с
-# pipewire 1.6.12 зажимает rt.time.soft до 0: RT-потоки получают
-# RLIMIT_RTTIME=0, ядро шлёт SIGXCPU и затем SIGKILL — mpv закрывался
-# через секунду после старта. Проверяем, что пакет и служба не
-# вернулись в состав, иначе дефект вернётся.
-if 'rtkit' not in cfg.get('packages', []) and 'rtkit-daemon' not in services:
-    ok('звук: rtkit исключён из packages[] и services[] (опыт 2026-12-02)')
+# 53. Звук: rtkit в составе, Realtime-портал выключен у клиентов
+# (решение 2026-12-02, второй заход). rtkit 0.14 невиновен: свойства
+# Realtime-портала отдают нулями фронтенд xdg-desktop-portal 1.22 с
+# бэкендами xapp/gtk (интерфейс публикуется, а не реализуется),
+# PipeWire предпочитает портал rtkit'у и ставит клиентскому процессу
+# RLIMIT_RTTIME=0 — ядро убивает RT-поток SIGKILL (mpv: код 137
+# через ~1 с). Проверяем три части: пакет, служба, клиентский конфиг
+# с выключенным порталом.
+rtkit_in_pkg = 'rtkit' in cfg.get('packages', [])
+rtkit_svc = 'rtkit-daemon' in services
+pw_cfg = [c for c in cmds if '/etc/pipewire/client.conf.d/10-rt-no-portal.conf' in c]
+pw_payload = ''
+if pw_cfg:
+    m = re.search(r"echo '([A-Za-z0-9+/=]+)'", pw_cfg[0])
+    if m:
+        pw_payload = base64.b64decode(m.group(1)).decode()
+pw_off = 'rtportal.enabled = false' in pw_payload
+if rtkit_in_pkg and rtkit_svc and pw_off:
+    ok('звук: rtkit в packages[] и services[], у клиентов PipeWire выключен Realtime-портал')
 else:
-    fail(f'звук: rtkit в packages[] = {"rtkit" in cfg.get("packages", [])}, '
-         f'rtkit-daemon в services[] = {"rtkit-daemon" in services}')
+    fail(f'звук: rtkit в packages[] = {rtkit_in_pkg}, rtkit-daemon в services[] = {rtkit_svc}, '
+         f'rtportal.enabled = false в конфиге клиента = {pw_off}')
 
 print()
 print(f'  инфо:   custom_commands — {len(cmds)} команд')

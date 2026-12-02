@@ -367,6 +367,15 @@ def main() -> None:
         # личный ~/.config/flameshot/flameshot.ini пользователя его
         # перекрывает (проверено на Qt 6.12)
         deliver(FILES / "flameshot.ini", "/etc/xdg/flameshot/flameshot.ini"),
+        # Realtime-портал отдаёт нули и губит RT-потоки клиентов
+        # PipeWire (mpv с --ao=pipewire/alsa: SIGKILL через ~1 с, опыт
+        # 2026-12-02). Клиентский конфиг выключает портал — RT приходит
+        # от rtkit (приоритет 20, RTTimeUSecMax 200000). Каталог
+        # client.conf.d штатный: файл дополняет сток client.conf.
+        deliver(
+            FILES / "pipewire-client.conf",
+            "/etc/pipewire/client.conf.d/10-rt-no-portal.conf",
+        ),
         # faillock: мягкая блокировка sudo (2026-10-30). Агент opencode
         # выполняет команды с паролем, делает несколько неудачных попыток
         # подряд — сток (deny=3 за 15 мин, unlock через 10 мин) блокировал

@@ -3,10 +3,13 @@ category: wdistr/Звук
 title: Щелчки звука под нагрузкой и приоритет реального времени
 summary:
   Причины потрескивания: аудио-потоки pipewire идут в обычном классе
-  планирования без приоритета реального времени. rtkit выдаёт RT, но
-  в связке rtkit 0.14 + pipewire 1.6.12 зажимает rt.time.soft до нуля,
-  и ядро убивает RT-потоки SIGKILL; от rtkit отказались в тот же день
-  (2026-12-02). Проверка симптома — класс потоков и счётчик ERR в pw-top.
+  планирования без приоритета реального времени. RT выдаёт rtkit, но
+  у клиентов PipeWire его перекрывает Realtime-портал xdg-desktop-portal
+  с нулевыми свойствами — PipeWire ставит клиенту RLIMIT_RTTIME=0, и
+  ядро убивает RT-поток SIGKILL (mpv: код 137 через ~1 с). Лечится
+  выключением портала в клиентском конфиге (rtportal.enabled=false);
+  rtkit остаётся в составе. Проверка симптома — класс потоков и
+  счётчик ERR в pw-top.
 date: 2026-12-02
 
 ## Симптом
@@ -29,8 +32,9 @@ date: 2026-12-02
 ps -L -p $(pgrep -x pipewire) -o tid,cls,rtprio,ni,comm
 ```
 
-Ожидаемое при работающем rtkit — `FF` у `data-loop.0` и `module-rt`;
-без rtkit (текущее состояние дистрибутива с 2026-12-02) — `TS` и `-`.
+Ожидаемое при работающем rtkit — realtime-класс (`RR` или `FF`) у
+`data-loop.0` и `module-rt`; без rtkit (состояние дистрибутива с
+2026-12-02 по вечер того же дня) — `TS` и прочерк в `RTPRIO`.
 
 Лог wireplumber. При отсутствии rtkit он на каждом старте пишет отказ:
 
@@ -52,24 +56,29 @@ pw-top -b -n 10 | grep -E "^[RS] "
 на 16 ядрах `ERR` на `alsa_output.pci-0000_0f_00.6.analog-stereo`
 вырос 315 → 317 за 10 секунд, у потока игры было 365.
 
-## Починка: rtkit (отменена 2026-12-02)
+## Починка: rtkit плюс выключенный Realtime-портал
 
 `rtkit` — служба, которая по запросу через D-Bus выдаёт потоку
-SCHED_FIFO. В дистрибутив его добавляли 2026-12-02 и в тот же день
-убрали: в связке с pipewire 1.6.12 он ломает RT-клиентов (причина —
-в разделе «Почему отказались от rtkit»). Ниже сохранён порядок
-установки как история; в составе дистрибутива rtkit больше нет.
-Политика polkit в пакете — `allow_active=yes` и `allow_inactive=yes`,
-то есть любому пользователю в локальной сессии приоритет выдаётся без
-пароля и без групп; у демона есть сторож, ограничивающий время
-непрерывной работы RT-потока, чтобы зависший звук не заблокировал
-машину.
+realtime-приоритет (SCHED_RR). Политика polkit в пакете —
+`allow_active=yes` и `allow_inactive=yes`: любому пользователю в
+локальной сессии приоритет выдаётся без пароля и без групп. У демона
+есть сторож, ограничивающий время непрерывной работы RT-потока, чтобы
+зависший звук не заблокировал машину.
+
+Одного пакета мало: PipeWire сначала спрашивает Realtime-портал
+`xdg-desktop-portal` и верит ему больше, чем rtkit'у, а портал отдаёт
+нули (разбор — в разделе «Портал Realtime отдаёт нули»). Поэтому вместе
+с rtkit нужен клиентский конфиг с выключенным порталом — в дистрибутиве
+он едет как `/etc/pipewire/client.conf.d/10-rt-no-portal.conf`
+(исходник — `install/files/pipewire-client.conf`).
 
 Применение на работающей системе:
 
 ```
 sudo pacman -S --needed rtkit
 sudo systemctl enable --now rtkit-daemon
+sudo install -Dm644 install/files/pipewire-client.conf \
+    /etc/pipewire/client.conf.d/10-rt-no-portal.conf
 systemctl --user restart pipewire wireplumber pipewire-pulse
 ```
 
@@ -91,10 +100,21 @@ wireplumber спрашивает rtkit один раз при старте.
 
 ```
 ps -L -p $(pgrep -x pipewire) -o tid,cls,rtprio,ni,comm
-# data-loop.0 и module-rt должны быть FF, RTPRIO равным приоритету, выданному rtkit
+# data-loop.0 и module-rt в realtime-классе (RR или FF), RTPRIO 20 —
+# столько выдаёт rtkit 0.14 по умолчанию
 pw-top -b -n 10 | grep -E "^[RS] "
 # ERR перестаёт расти при той же нагрузке
 ```
+
+Отдельный случай — `wireplumber`. У него свой блок `module-rt` в
+`wireplumber.conf`, и портал там остаётся включённым: ключ
+`module.rt.args` из каталога `wireplumber.conf.d` до контекста не
+доходит, поэтому в `/proc/<pid>/limits` у него `Max realtime timeout 0`,
+а realtime-потоки имеют приоритет 1. На практике это не стреляет: под
+нагрузкой на всех ядрах (16 потоков `yes`) wireplumber прогон
+переживает — его RT-потоки почти не исполняются. Если однажды начнёт
+падать, разбирать через переопределение `context.modules` в
+`/etc/wireplumber/wireplumber.conf.d/`.
 
 ## Почему не realtime-privileges
 
@@ -107,47 +127,71 @@ rtprio 98`, `memlock unlimited`, `nice -11`, применяется при вх�
 и input), и выдача шире — `nice -11` и `memlock unlimited` касаются всех
 процессов пользователя, а не только звука.
 
-## Почему отказались от rtkit (2026-12-02)
+## Портал Realtime отдаёт нули (разобрано 2026-12-02, вечер)
 
-С установленным rtkit PipeWire 1.6.12 запрашивает у демона приоритет и
-получает `RTTimeUSecMax`. В отладке (`PIPEWIRE_DEBUG=4`) видно:
+`clamping rt.time.soft ... to 0` в отладке PipeWire — реальный факт,
+но виноват не rtkit. PipeWire берёт свойства не у демона, а у
+Realtime-портала `org.freedesktop.portal.Realtime`: в `rtkit_get_bus()`
+первым делом пробуется шина сессии, и если портал там есть, rtkit даже
+не спрашивается. На Cinnamon портал есть, но его бэкенды
+(`xdg-desktop-portal-xapp` 1.2.3, `-gtk` 1.15.3) интерфейс только
+публикуют, а не реализуют — свойства возвращаются нулями:
 
 ```
-mod.rt: initialized using RTKit
-mod.rt: clamping rt.time.soft from 18446744073709551615 to 0 because of RTKit
+$ busctl --user introspect org.freedesktop.portal.Desktop \
+    /org/freedesktop/portal/desktop | grep -A4 Realtime
+.MaxRealtimePriority    property  i  0
+.MinNiceLevel           property  i  0
+.RTTimeUSecMax          property  x  0
 ```
 
-То есть вместо 200000 мкс, которые rtkit отдаёт по D-Bus, PipeWire
-зажимает мягкий лимит до нуля, и RT-поток получает
-`RLIMIT_RTTIME = 0`. Ядро на первом же потреблении realtime-времени
-шлёт SIGXCPU, затем SIGKILL — процесс умирает с кодом 137 через
-секунду после старта. Внешне это выглядит как «mpv поиграл секунду и
-закрылся»: через `--ao=pipewire` и `--ao=alsa` (его ALSA-плагин тоже
-идёт в PipeWire) mpv создаёт RT-поток и погибает, а через `--ao=pulse`
-подключается к pipewire-pulse, RT-поток не создаёт и выживает.
+Дальше в `do_rtkit_setup()` ноль подставляется в `RLIMIT_RTTIME`
+(код: `SPA_MIN(rlim_cur, RTTimeUSecMax)`), RT-поток получает
+`Max realtime timeout 0`, ядро на первом потреблении realtime-времени
+шлёт SIGXCPU, затем SIGKILL — код 137 через секунду после старта.
+Приоритет при этом тоже зажимается: `between 1 and 1`.
+
+Сам rtkit здоров: по системной шине он отдаёт `MaxRealtimePriority 20`,
+`RTTimeUSecMax 200000` (тип int64) и `MinNiceLevel -15`:
+
+```
+busctl --system get-property org.freedesktop.RealtimeKit1 \
+    /org/freedesktop/RealtimeKit1 org.freedesktop.RealtimeKit1 RTTimeUSecMax
+```
+
+Поэтому удаление rtkit «лечило» симптом окольным путём: без демона
+общий путь тоже не работал, mpv выживал, но аудио оставалось в
+SCHED_OTHER и трещало. Настоящее лечение — выключить портал у
+клиентов:
+
+```
+module.rt.args = {
+    rtportal.enabled = false
+}
+```
+
+Серверу PipeWire этого не нужно: в стоковом `pipewire.conf` портал уже
+выключен, страдают только клиенты (`client.conf`). С выключенным
+порталом отладка показывает `Portal Realtime disabled`, затем
+`acquired realtime priority 20 ... using RTKit`, лимит 200000 мкс;
+mpv с `--ao=pipewire`, `--ao=alsa` и `--ao=pulse` переживает прогон.
 
 Проверка на живом процессе:
 
 ```
 ps -L -p <PID mpv> -o tid,cls,rtprio,comm
-# у RT-потока CLS=RR, policy=2; в /proc/<PID>/task/*/limits
-# «Max realtime timeout 0 0»
+# у RT-потока realtime-класс; в /proc/<PID>/limits
+# «Max realtime timeout 200000 200000 us»
 ```
 
-`systemctl disable rtkit-daemon` не помогал: юнит объявлен как
-`Type=dbus` с `BusName=org.freedesktop.RealtimeKit1`, и D-Bus поднимал
-демон заново при первом запросе приоритета. Помогла маскировка:
+Что осталось верным из первого разбора: `systemctl disable rtkit-daemon`
+не выключает службу — юнит объявлен как `Type=dbus` с
+`BusName=org.freedesktop.RealtimeKit1`, и D-Bus поднимает демон при
+первом запросе. Гасить нужно `stop` + `mask`.
 
-```
-sudo systemctl stop rtkit-daemon
-sudo systemctl mask rtkit-daemon
-```
-
-После этого mpv отрабатывает штатно. В дистрибутив rtkit не входит,
-`iso/check-iso.sh` (проверка №53) следит, чтобы пакет и служба не
-вернулись. Если realtime-приоритет для звука понадобится снова,
-сначала проверить, исправлена ли несовместимость PipeWire с rtkit в
-новых версиях.
+`iso/check-iso.sh` (проверка №53) теперь следит за тремя частями:
+пакет `rtkit`, служба `rtkit-daemon` и клиентский конфиг с
+`rtportal.enabled = false`.
 
 ## Ручки на случай остаточных щелчков
 
