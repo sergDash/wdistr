@@ -30,8 +30,6 @@ file_permissions=(
   # приходит в живую среду без +x (опыт 2026-10-12: opencode отдавал
   # «permission denied»). Версия в имени файла — при смене версии
   # обновлять наравне с симлинком opencode.
-  ["/usr/local/bin/opencode-1.19.6"]="0:0:755"
-  # OpenCode 2 (2.4.3) рядом с v1; запись обязательна по той же причине.
-  ["/usr/local/bin/opencode2-2.4.3"]="0:0:755"
+  ["/usr/local/bin/opencode-2.4.4"]="0:0:755"
   ["/usr/local/bin/keyd-toggle-layout"]="0:0:755"
 )

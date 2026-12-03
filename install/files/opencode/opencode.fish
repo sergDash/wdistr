@@ -1,15 +1,23 @@
 #!/usr/bin/fish
-# Сборка opencode собственной сборки с патчами (wdistr).
+# Сборка OpenCode из тега и установка единственной версией.
 #
-# Версия ОБЯЗАТЕЛЬНА первым аргументом — дефолта нет (решение
-# 2026-10-13): патчи рукописные, а теги ветки 2.0 пока не разбирали;
-# какая версия будет свежей на момент сборки — заранее неизвестно.
-# Пример: opencode.fish 1.19.1
+# Версия обязательна: opencode.fish 2.4.4
+# Патчи накладываются из ~/bin/opencode-*.patch после очистки рабочей копии.
+#
+# Сборка идёт в отдельной рабочей копии ~/src/opencode-v2, чтобы не трогать
+# источники в ~/src/opencode. Готовый бинарник кладётся в ~/bin/opencode-<версия>,
+# а симлинк ~/bin/opencode указывает на него. Обёртки нет: приложение работает
+# со стандартными путями (~/.config/opencode, ~/.local/share/opencode,
+# ~/.local/state/opencode, ~/.cache/opencode).
+#
+# Вместе с бинарником для текущей машины всегда собирается версия под Windows:
+# ~/bin/opencode-<версия>.exe.
 
 set VER $argv[1]
-if test -z "$VER"
+
+if test -z "$VER"; or string match -q -- '-*' $VER
     echo "Укажите версию первым аргументом: opencode.fish <версия>" >&2
-    echo "Например: opencode.fish 1.19.1" >&2
+    echo "Например: opencode.fish 2.4.4" >&2
     exit 1
 end
 
@@ -18,66 +26,43 @@ function fail
     exit 1
 end
 
-# В чистой системе репозитория ещё нет — клонируем при первом запуске
-if not test -d ~/src/opencode
-    git clone https://github.com/sst/opencode.git ~/src/opencode; or fail
+set SRC ~/src/opencode-v2
+
+# В связанной рабочей копии .git — файл, поэтому проверяем существование, а не каталог.
+if not test -e $SRC/.git
+    if test -d ~/src/opencode/.git
+        git -C ~/src/opencode fetch origin tag v$VER; or fail
+        git -C ~/src/opencode worktree add $SRC v$VER; or fail
+    else
+        git clone https://github.com/sst/opencode.git $SRC; or fail
+    end
 end
 
-cd ~/src/opencode/; or fail
+cd $SRC; or fail
 
-# git fetch --tags упал бы на конфликте тега vscode-v1.0.0 (локальный ≠ апстрим);
-# нам нужен только тег версии — забираем точечно (опыт 2026-10-17)
-git fetch origin; or fail
 git fetch origin tag v$VER; or fail
-git switch -f dev; or fail
-git reset --hard origin/dev; or fail
-
-git switch --detach v$VER; or fail
-# untracked-файлы прошлой сборки (патчи создавали тесты) мешают git apply —
-# чистим перед патчами (опыт 2026-10-17: scroll-window-eviction.test.tsx
-# остался с v1.19.0, git apply упал «уже содержится в рабочем каталоге»)
+git switch -f --detach v$VER; or fail
 git clean -fd; or fail
-# pkg.pr.new мёртв (NXDOMAIN) — заменяем URL @solidjs/start на npm-версию,
-# иначе bun install падает; зависимость нужна packages/enterprise (веб),
-# CLI от неё не зависит, нам важно лишь пройти установку (опыт 2026-10-10)
-sed -i 's|https://pkg.pr.new/@solidjs/start@dfb2020|2.0.5|' package.json; or fail
-rm -f bun.lock; or fail  # сломанный lock мешает — bun решит зависимости заново
-bun install; or fail
 
-git apply ~/bin/opencode-1.patch; or fail
-git apply ~/bin/opencode-2.patch; or fail
-git apply ~/bin/opencode-3.patch; or fail
-git apply ~/bin/opencode-4.patch; or fail
-git apply ~/bin/opencode-5.patch; or fail
+# Патчи лежат вне репозитория: switch -f и clean сбрасывают рабочую копию,
+# поэтому единственный источник правок — файлы ~/bin/opencode-*.patch.
+for patch in ~/bin/opencode-*.patch
+    test -e $patch; or continue
+    git apply $patch; or fail
+end
 
-# Если не указать версию, будет 0.0.0--дата.
-# --single собирает только хост-платформу, заодно прогоняет smoke-тест бинарника.
-OPENCODE_VERSION=$VER ./packages/opencode/script/build.ts --single; or fail
-# cp обрезает файл, который сейчас исполняется (ETXTBSY: «Текстовый файл занят»),
-# а install заменяет его новым inode, поэтому пересборка не требует закрывать TUI.
-install -m 0755 ./packages/opencode/dist/opencode-linux-x64/bin/opencode ~/bin/opencode-$VER; or fail
+bun install --frozen-lockfile; or fail
 
-# Windows-сборка. Без --single build.ts берёт все 12 целей (linux, darwin, win32),
-# поэтому нужную цель задаём фильтром. Фильтр вписываем в копию build.ts рядом с
-# оригиналом: скрипт считает все пути от своего каталога (import.meta.dirname),
-# поэтому копия в другом месте не найдёт ни generate.ts, ни package.json.
-# Отслеживаемый build.ts остаётся нетронутым (опыт 2026-11-17: правка оригинала
-# требует ручного git checkout, а при падении сборки забывается).
-set -l win_targets 'allTargets.filter((item) => item.os === "win32" && item.arch === "x64" && item.avx2 !== false)'
-cat packages/opencode/script/build.ts | string replace ': allTargets' ": $win_targets" > packages/opencode/script/build-windows.ts
-set -l win_status 0
-OPENCODE_VERSION=$VER bun run ./packages/opencode/script/build-windows.ts; or set win_status $status
-rm -f packages/opencode/script/build-windows.ts
-test $win_status -eq 0; or fail
-# exe под Linux не запускается, поэтому кладём без исполняемого бита (решение 2026-11-17).
-# На Windows этот файл нужно положить в C:\Users\User\.opencode\bin
-install -m 0644 ./packages/opencode/dist/opencode-windows-x64/bin/opencode.exe ~/bin/opencode-$VER.exe; or fail
+# v2 собирает CLI из packages/cli, а не из packages/opencode.
+# --single собирает только хост-платформу и проверяет бинарник.
+OPENCODE_VERSION=$VER bun run ./packages/cli/script/build.ts --single; or fail
+install -m 0755 ./packages/cli/dist/cli-linux-x64/bin/opencode ~/bin/opencode-$VER; or fail
+ln -sfn opencode-$VER ~/bin/opencode; or fail
 
-cd ~/bin/; or fail
-ln -sf opencode-$VER opencode; or fail
+# OPENCODE_TARGET фильтрует цели штатно, копировать build.ts не нужно.
+OPENCODE_VERSION=$VER OPENCODE_TARGET=windows-x64 bun run ./packages/cli/script/build.ts; or fail
+install -m 0644 ./packages/cli/dist/cli-windows-x64/bin/opencode.exe ~/bin/opencode-$VER.exe; or fail
 
-
-# Как создавать патч
-# git commit -m "fix"
-# git format-patch -1 HEAD
-# cp 0001-fix.patch ~/bin/opencode-0001.patch
+echo "Собрано: ~/bin/opencode-$VER"
+echo "Собрано: ~/bin/opencode-$VER.exe"
+echo "Запуск: opencode"

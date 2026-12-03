@@ -50,11 +50,6 @@ unsquashfs -d "$TMP/x" -f "$SFS" \
     usr/local/share/wdistr/cinnamon-appmenu.css \
     usr/local/bin/opencode >/dev/null
 
-# Симлинк opencode2-bin появился 2026-11-21: на образах старше его нет,
-# и отдельный вызов не валит весь чек-лист (set -e). На новом образе
-# проверка 51 увидит симлинк, на старом просто провалится она одна
-unsquashfs -d "$TMP/x" -f "$SFS" usr/local/bin/opencode2-bin >/dev/null 2>&1 || true
-
 # Листинг всех файлов образа: права и состав без распаковки
 unsquashfs -ll "$SFS" > "$TMP/list.txt"
 
@@ -68,8 +63,7 @@ python3 - "$TMP/x/root/wdistr/archinstall-config.json" \
          "$TMP/x/etc/pacman.d/hooks/wdistr-mirrors.hook" \
          "$TMP/x/etc/pacman.d/hooks/wdistr-ghostty.hook" \
          "$TMP/x/etc/pacman.d/hooks/wdistr-cinnamon.hook" \
-         "$TMP/x/usr/local/share/wdistr/cinnamon-appmenu.css" \
-         "$TMP/x/usr/local/bin/opencode2-bin" <<'PYEOF'
+         "$TMP/x/usr/local/share/wdistr/cinnamon-appmenu.css" <<'PYEOF'
 import base64
 import json
 import os
@@ -79,7 +73,7 @@ import sys
 (cfg_path, setup_path, mirror_path, symlink_path, list_path,
  mirrors_path, gai_hook_path, mirrors_hook_path,
  ghostty_hook_path, cinnamon_hook_path,
- cinnamon_css_path, opencode2_link_path) = sys.argv[1:13]
+ cinnamon_css_path) = sys.argv[1:12]
 
 fails = 0
 
@@ -187,10 +181,12 @@ try:
 except OSError:
     pass
 bin_lines = [l for l in listing if target and l.endswith('usr/local/bin/' + target)]
-if target and bin_lines and bin_lines[0].startswith('-rwx'):
+# С 2026-12-04 в образе одна линейка — OpenCode 2; симлинк на v1 или на
+# сборку без версии означает, что в профиль положили не тот бинарник.
+if target and re.fullmatch(r'opencode-2\.\d+\.\d+', target) and bin_lines and bin_lines[0].startswith('-rwx'):
     ok(f'opencode: симлинк → {target}, бинарник 755')
 else:
-    fail(f'opencode: симлинк = {target}, бинарник в листинге: {len(bin_lines)}, права: {(bin_lines[0][:10] if bin_lines else "—")}')
+    fail(f'opencode: симлинк = {target} (ожидался opencode-2.x.y), бинарник в листинге: {len(bin_lines)}, права: {(bin_lines[0][:10] if bin_lines else "—")}')
 
 # 9. Windows-шрифты: полный состав (доставка копированием из лайва)
 winfonts = [l for l in listing if 'usr/share/fonts/winfonts/' in l]
@@ -922,43 +918,29 @@ if not missing and len(fp_list) >= 5:
 else:
     fail(f'first-boot: flatpak-список {len(fp_list)}, не хватает: {missing or "—"}')
 
-# 51. OpenCode 2 (2026-11-21): рядом с v1 в образе второй бинарник,
-# имя у него своё (opencode2-*), поэтому симлинк и права проверяются
-# отдельно — общая проверка 8 смотрит только на v1
-opencode2_target = None
-try:
-    opencode2_target = os.readlink(opencode2_link_path)
-except OSError:
-    pass
-oc2_lines = [l for l in listing
-             if opencode2_target and l.endswith('usr/local/bin/' + opencode2_target)]
-if opencode2_target and oc2_lines and oc2_lines[0].startswith('-rwx'):
-    ok(f'opencode2: симлинк opencode2-bin → {opencode2_target}, бинарник 755')
-else:
-    fail(f'opencode2: симлинк = {opencode2_target}, '
-         f'бинарник в листинге: {len(oc2_lines)}, '
-         f'права: {(oc2_lines[0][:10] if oc2_lines else "—")}')
-
-# 52. Скрипты сборки opencode в ~/bin первого пользователя: v1 с патчем
-# 5 (2026-11-21) и набор v2 (обёртка запуска, скрипт сборки, 4 патча).
-# Шаблон доставки бинарников в setup-continue обязан покрывать имена
-# opencode2-*: с прежним «opencode-*» v2 в целевую систему не уезжала
-oc_cmd = [c for c in cmds if 'opencode2.fish' in c]
+# 52. Рецепт opencode в ~/bin первого пользователя (2026-12-04): одна
+# линейка v2 — скрипт сборки и четыре патча, без обёртки. Скрипт обязан
+# брать патчи по маске opencode-*.patch, а шаблон доставки бинарника в
+# setup-continue — покрывать симлинк opencode вместе с opencode-<версия>.
+oc_cmd = [c for c in cmds if '/home/$U/bin/opencode.fish' in c]
 oc_files = {}
 if len(oc_cmd) == 1:
     for b64, dst in re.findall(r"echo '([A-Za-z0-9+/=\n]+)' \| base64 -d > ([^ &]+)", oc_cmd[0]):
         oc_files[dst.rsplit('/', 1)[-1]] = base64.b64decode(b64)
-need = ['opencode.fish', 'opencode-5.patch', 'opencode2', 'opencode2.fish',
-        'opencode2-1.patch', 'opencode2-2.patch', 'opencode2-3.patch', 'opencode2-4.patch']
+need = ['opencode.fish', 'opencode-1.patch', 'opencode-2.patch',
+        'opencode-3.patch', 'opencode-4.patch']
 missing_oc = [n for n in need if n not in oc_files]
-v1_applies5 = b'git apply ~/bin/opencode-5.patch' in oc_files.get('opencode.fish', b'')
+recipe = oc_files.get('opencode.fish', b'')
+patches_glob = b'~/bin/opencode-*.patch' in recipe
+no_wrapper = b'opencode2' not in recipe
 bin_glob = '/usr/local/bin/opencode*' in setup
-if not missing_oc and v1_applies5 and bin_glob:
-    ok(f'opencode: в ~/bin {len(oc_files)} файлов, v1 применяет патч 5, '
-       f'setup-continue копирует /usr/local/bin/opencode*')
+if not missing_oc and patches_glob and no_wrapper and bin_glob:
+    ok(f'opencode: в ~/bin {len(oc_files)} файлов, рецепт берёт opencode-*.patch, '
+       f'обёртки нет, setup-continue копирует /usr/local/bin/opencode*')
 else:
     fail(f'opencode: файлов {len(oc_files)}, не хватает {missing_oc or "—"}, '
-         f'патч 5 в opencode.fish = {v1_applies5}, шаблон копирования = {bin_glob}')
+         f'маска патчей = {patches_glob}, обёртка отсутствует = {no_wrapper}, '
+         f'шаблон копирования = {bin_glob}')
 
 # 53. Звук: rtkit в составе, Realtime-портал выключен у клиентов
 # (решение 2026-12-02, второй заход). rtkit 0.14 невиновен: свойства
@@ -982,6 +964,22 @@ if rtkit_in_pkg and rtkit_svc and pw_off:
 else:
     fail(f'звук: rtkit в packages[] = {rtkit_in_pkg}, rtkit-daemon в services[] = {rtkit_svc}, '
          f'rtportal.enabled = false в конфиге клиента = {pw_off}')
+
+# 54. Одна линейка opencode (решение 2026-12-04): в образе только
+# сборка 2.x и симлинк opencode, без бинарника v1 и без обёртки v2.
+# Проверка ловит возврат старых файлов при обновлении профиля.
+oc_names = set()
+for line in listing:
+    m = re.search(r'usr/local/bin/(opencode[^\s>]*)', line)
+    if m:
+        oc_names.add(m.group(1))
+oc_bins = sorted(n for n in oc_names if re.fullmatch(r'opencode-\d+\.\d+\.\d+', n))
+legacy = sorted(n for n in oc_names if n.startswith('opencode2') or n.startswith('opencode-1.'))
+if target in oc_names and len(oc_bins) == 1 and oc_bins[0] == target and not legacy:
+    ok(f'opencode: одна линейка — {target} и симлинк opencode, без v1 и обёртки')
+else:
+    fail(f'opencode: бинарники {oc_bins or "—"}, симлинк {target or "—"}, '
+         f'старые файлы: {legacy or "нет"}')
 
 print()
 print(f'  инфо:   custom_commands — {len(cmds)} команд')
