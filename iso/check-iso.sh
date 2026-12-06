@@ -981,6 +981,21 @@ else:
     fail(f'opencode: бинарники {oc_bins or "—"}, симлинк {target or "—"}, '
          f'старые файлы: {legacy or "нет"}')
 
+# 55. AUR: pragtical ставится исходным пакетом от разработчика, а не
+# -bin (опыт 2026-12-06). У pragtical-bin 3.16.0 неверный b2sum
+# desktop-файла: суммы архива и логотипа для 3.16.0 пересчитали, а
+# dev.pragtical.Pragtical.desktop оставили от 3.15.0 — в нём появилась
+# строка StartupNotify=true (коммит апстрима 01b54a73), сборка падает
+# на проверке целостности; запись в AUR не правилась с 2026-11-25,
+# флаг «устарел» не выставлен. Проверка ловит возврат -bin при правках
+# списка.
+pg_src = 'pragtical' in aur_list
+pg_bin = 'pragtical-bin' in aur_list
+if pg_src and not pg_bin:
+    ok('AUR: pragtical — исходный пакет от разработчика, pragtical-bin в списке нет')
+else:
+    fail(f'AUR: pragtical в списке = {pg_src}, pragtical-bin в списке = {pg_bin}')
+
 print()
 print(f'  инфо:   custom_commands — {len(cmds)} команд')
 print(f'Итог: провалов — {fails}')
