@@ -1033,10 +1033,15 @@ for c in na_cmds:
     if m and p:
         na_files[m.group(1).rsplit('/', 1)[-1]] = base64.b64decode(p.group(1)).decode('utf-8', 'replace')
 extract_ok = any('Exec=xarchiver -x %P %F' in v for v in na_files.values())
-pack_ok = any('Exec=xarchiver -c %F' in v for v in na_files.values())
+# «Упаковать» запускается через sh -c с переходом в текущую папку Nemo:
+# диалог создания архива в xarchiver берёт каталог из g_get_current_dir(),
+# а Nemo стартует действие с CWD = домашняя папка (опыт 2026-12-08:
+# архивы уезжали в ~)
+pack_ok = any('sh -c' in v and 'xarchiver -c "$@"' in v and '_ %P %F' in v
+              for v in na_files.values())
 # Extensions=any обязателен для «Упаковать»: при пустых Extensions и
 # Mimetypes Nemo действие не показывает (опыт 2026-12-08)
-pack_ext_ok = any('Exec=xarchiver -c %F' in v and 'Extensions=any;' in v
+pack_ext_ok = any('Extensions=any;' in v and 'xarchiver -c "$@"' in v
                   for v in na_files.values())
 has_xarchiver = 'xarchiver' in utils
 has_roller = 'file-roller' in utils

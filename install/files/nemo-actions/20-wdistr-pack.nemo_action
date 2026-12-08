@@ -7,7 +7,12 @@
 # кавычках.
 Name=Упаковать в архив…
 Comment=Создать архив из выбранных файлов
-Exec=xarchiver -c %F
+# CWD обязателен (опыт 2026-12-08: архивы уезжали в домашнюю папку).
+# Диалог создания в xarchiver (src/new_dialog.c) ставит текущий каталог
+# из g_get_current_dir(), а Nemo запускает действие с CWD = домашняя
+# папка сессии. Поэтому сначала переходим в текущую папку окна Nemo
+# (%P), дальше $@ — выбранные файлы. Кавычки Nemo ставит сам.
+Exec=sh -c 'cd "$1" || exit 1; shift; exec xarchiver -c "$@"' _ %P %F
 Icon-Name=xarchiver
 Selection=notnone
 # Extensions=any обязателен: без него Nemo действие не показывает —
