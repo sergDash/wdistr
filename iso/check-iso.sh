@@ -996,6 +996,23 @@ if pg_src and not pg_bin:
 else:
     fail(f'AUR: pragtical в списке = {pg_src}, pragtical-bin в списке = {pg_bin}')
 
+# 56. Архиваторы в составе (опыт 2026-12-08). Кириллица в
+# Windows-архивах: имена лежат в cp866 без флага UTF-8, и конвертировать
+# их умеет только unzip — при локали ru_RU.UTF-8 он берёт OEM-страницу
+# из локали, принудительно — `-O cp866` / `-O cp1251`. Остальные пути
+# ломаются: file-roller для ZIP уходит в 7z (так решает его код: при
+# наличии 7z бэкенд libarchive уступает, а 7z при распаковке пишет
+# сырые байты), PeaZip на Linux тоже отдаёт распаковку в 7z и передаёт
+# свою настройку кодировки через -mcp, который при распаковке не
+# действует. Проверка держит в составе сами пакеты: без unzip не
+# работает ни CLI, ни GUI на его бэкенде (xarchiver, engrampa).
+arch_tools = ('zip', 'unzip', 'unrar', 'cabextract')
+missing_arch = [p for p in arch_tools if p not in utils]
+if not missing_arch:
+    ok('архиваторы: zip, unzip, unrar, cabextract в packages[]')
+else:
+    fail(f'архиваторы: в packages[] нет: {missing_arch}')
+
 print()
 print(f'  инфо:   custom_commands — {len(cmds)} команд')
 print(f'Итог: провалов — {fails}')

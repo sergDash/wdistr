@@ -244,6 +244,7 @@
         "blender",
         "blueman",
         "bun",
+        "cabextract",
         "cinnamon",
         "cinnamon-translations",
         "copyq",
@@ -338,6 +339,8 @@
         "ttf-ubuntu-font-family",
         "udftools",
         "udisks2",
+        "unrar",
+        "unzip",
         "usbutils",
         "viewnior",
         "vim",
@@ -354,7 +357,8 @@
         "xorg-xsetroot",
         "yt-dlp",
         "zeal",
-        "zig"
+        "zig",
+        "zip"
     ],
     "pacman_config": {
         "color": true,
