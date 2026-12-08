@@ -105,6 +105,32 @@ text/tab-separated-values=ai.storyteller.gridcraft.desktop
 # Офис.PDF: Okular (вместо Firefox)
 application/pdf=okularApplication_pdf.desktop
 
+# Архивы: xarchiver (решение 2026-12-08). file-roller и его расширение
+# nemo-fileroller из состава убраны: для ZIP file-roller уходит в 7z, а
+# тот при распаковке пишет сырые байты cp866 — кириллица в
+# Windows-архивах превращается в мусор, переключателя кодировки в нём
+# нет. xarchiver для ZIP вызывает unzip, а тот при локали ru_RU.UTF-8
+# сам переводит OEM-страницу cp866 в UTF-8 (проверено на тестовых
+# архивах 2026-12-08). Пункты контекстного меню Nemo дают действия
+# /usr/share/nemo/actions/*.nemo_action, а не расширение-компаньон.
+application/zip=xarchiver.desktop
+application/x-7z-compressed=xarchiver.desktop
+application/x-rar=xarchiver.desktop
+application/x-rar-compressed=xarchiver.desktop
+application/vnd.rar=xarchiver.desktop
+application/x-tar=xarchiver.desktop
+application/x-compressed-tar=xarchiver.desktop
+application/gzip=xarchiver.desktop
+application/x-gzip=xarchiver.desktop
+application/x-bzip2=xarchiver.desktop
+application/x-bzip-compressed-tar=xarchiver.desktop
+application/x-xz=xarchiver.desktop
+application/x-xz-compressed-tar=xarchiver.desktop
+application/x-zstd=xarchiver.desktop
+application/x-zstd-compressed-tar=xarchiver.desktop
+application/vnd.ms-cab-compressed=xarchiver.desktop
+application/x-cpio=xarchiver.desktop
+
 # Офис.Исходный текст: VSCodium (пожелание 2026-10-18). Категория
 # Cinnamon «Исходный текст» в настройках по умолчанию пишет MIME
 # text/x-python (cs_default.py, preferred_app_defs["office"])

@@ -319,6 +319,17 @@ def main() -> None:
         # (опыт 2026-10-15). /etc/xdg/mimeapps.list приоритетнее
         # mimeinfo.cache; выбор пользователя в ~/.config его перекрывает
         deliver(FILES / "xdg-mimeapps.list", "/etc/xdg/mimeapps.list"),
+        # Действия Nemo (решение 2026-12-08): пункты «Распаковать здесь»
+        # и «Упаковать в архив» через xarchiver. Заменяют пункты
+        # nemo-fileroller, снятого из состава вместе с file-roller:
+        # file-roller для ZIP уходит в 7z и ломает кириллицу cp866.
+        # Nemo читает действия из $XDG_DATA_DIRS/nemo/actions, то есть
+        # из /usr/share/nemo/actions — системный каталог, на всех
+        # пользователей.
+        deliver(FILES / "nemo-actions/10-wdistr-extract-here.nemo_action",
+                "/usr/share/nemo/actions/10-wdistr-extract-here.nemo_action"),
+        deliver(FILES / "nemo-actions/20-wdistr-pack.nemo_action",
+                "/usr/share/nemo/actions/20-wdistr-pack.nemo_action"),
         # Тёмная тема для Mozilla-приложений (Firefox, Thunderbird): у них
         # своя система тем, GTK/dconf они не читают — «системная» тема
         # следует за pref'ом ui.systemUsesDarkTheme. Дефолтный pref в

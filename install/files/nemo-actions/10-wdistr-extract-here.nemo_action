@@ -1,0 +1,18 @@
+[Nemo Action]
+# Распаковка архива в текущую папку (решение 2026-12-08).
+# Заменяет пункт «Извлечь здесь» из nemo-fileroller: file-roller для ZIP
+# уходит в 7z, а тот при распаковке пишет сырые байты cp866 — кириллица
+# в Windows-архивах превращается в мусор. xarchiver для ZIP вызывает
+# unzip, а тот при локали ru_RU.UTF-8 сам переводит OEM-страницу cp866
+# в UTF-8 (проверено на тестовых архивах).
+#
+# Токены Nemo: %P — путь текущей папки (цель распаковки), %F — путь
+# выбранного архива. Оба подставляются в кавычках, пробелы в путях
+# безопасны. Selection=s — пункт только для одного выбранного файла:
+# «xarchiver -x» принимает один архив.
+Name=Распаковать здесь
+Comment=Извлечь архив в текущую папку
+Exec=xarchiver -x %P %F
+Icon-Name=xarchiver
+Selection=s
+Mimetypes=application/zip;application/x-7z-compressed;application/x-cd-image;application/x-cpio;application/x-rar;application/x-rar-compressed;application/vnd.rar;application/x-7z-compressed-tar;application/x-bzip-compressed-tar;application/x-compressed-tar;application/x-tar;application/gzip;application/x-gzip;application/x-bzip2;application/x-xz;application/x-zstd;application/x-xz-compressed-tar;application/x-zstd-compressed-tar;application/vnd.ms-cab-compressed

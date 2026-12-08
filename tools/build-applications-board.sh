@@ -58,7 +58,7 @@ audacity|audacity|Papirus|Audacity
 audacious|audacious|Papirus|Audacious
 mpv|mpv|Papirus|mpv
 viewnior|viewnior|Papirus|Viewnior
-file-roller|file-roller|Papirus|File\nRoller
+xarchiver|xarchiver|Papirus|Xarchiver
 okular|okular|Papirus|Okular
 android-studio|android-studio|Papirus|Android\nStudio
 arduino-ide|arduino-ide|Papirus|Arduino

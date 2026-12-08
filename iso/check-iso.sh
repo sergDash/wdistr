@@ -234,10 +234,15 @@ checks = {
     # каталогов, пожелание 2026-10-26); дефолт в [Default Applications]
     # остаётся Nemo, mpv.desktop тип inode/directory не объявляет
     'inode/directory=mpv.desktop': 'mpv-папки',
+    # Архивы → xarchiver (решение 2026-12-08): file-roller убран, ZIP
+    # открывается в xarchiver, который распаковывает через unzip
+    'application/zip=xarchiver.desktop': 'xarchiver-zip',
+    'application/x-7z-compressed=xarchiver.desktop': 'xarchiver-7z',
+    'application/vnd.rar=xarchiver.desktop': 'xarchiver-rar',
 }
 missing = [name for key, name in checks.items() if key not in payload]
 if len(mm) == 1 and not missing:
-    ok(f'mimeapps.list: Nemo/Thunderbird/Viewnior/WordCraft/GridCraft/Okular/VSCodium/VectorCraft(.ai,.eps)/drawio/mpv-папки')
+    ok(f'mimeapps.list: Nemo/Thunderbird/Viewnior/WordCraft/GridCraft/Okular/VSCodium/VectorCraft(.ai,.eps)/drawio/mpv-папки/xarchiver-архивы')
 else:
     fail(f'mimeapps.list: команд {len(mm)}, отсутствует: {missing or "—"}')
 
@@ -820,15 +825,15 @@ if fv_sys and fv_force:
 else:
     fail(f'nemo: вид по умолчанию — системный дефолт = {bool(fv_sys)}, форс = {bool(fv_force)}')
 
-# 45. evtest и nemo-fileroller в составе (пожелание 2026-10-26):
-# evtest — просмотр событий ввода, читает /dev/input/event* (нужна
-# группа input, проверка 47); nemo-fileroller — пункты «Упаковать»/
-# «Распаковать тут» в контекстном меню Nemo (file-roller без него
-# ставит расширение только для Nautilus; подтверждено на рабочей
-# машине 2026-10-26)
-missing = [p for p in ('evtest', 'nemo-fileroller') if p not in utils]
+# 45. evtest и xarchiver в составе (пожелание 2026-10-26; архиватор
+# заменён 2026-12-08): evtest — просмотр событий ввода, читает
+# /dev/input/event* (нужна группа input, проверка 47); xarchiver —
+# штатный архиватор дистрибутива вместо file-roller: ZIP у него идёт
+# через unzip, который правильно читает кириллицу cp866, а пункты
+# контекстного меню Nemo дают свои действия (проверка 57)
+missing = [p for p in ('evtest', 'xarchiver') if p not in utils]
 if not missing:
-    ok('состав: evtest и nemo-fileroller в packages[]')
+    ok('состав: evtest и xarchiver в packages[]')
 else:
     fail(f'состав: в packages[] нет: {missing}')
 
@@ -1012,6 +1017,33 @@ if not missing_arch:
     ok('архиваторы: zip, unzip, unrar, cabextract в packages[]')
 else:
     fail(f'архиваторы: в packages[] нет: {missing_arch}')
+
+# 57. Контекстное меню Nemo для архивов (решение 2026-12-08): два
+# действия в /usr/share/nemo/actions — «Распаковать здесь» (xarchiver
+# -x %P %F, распаковка в текущую папку) и «Упаковать в архив…»
+# (xarchiver -c %F). Заменяют пункты nemo-fileroller, снятого из
+# состава вместе с file-roller. Обе команды доставляются, обе зовут
+# xarchiver, file-roller в составе нет — иначе вернётся ломающий
+# кириллицу путь через 7z.
+na_cmds = [c for c in cmds if '/usr/share/nemo/actions/' in c]
+na_files = {}
+for c in na_cmds:
+    m = re.search(r"> (/usr/share/nemo/actions/[^\s]+)", c)
+    p = re.search(r"echo '([A-Za-z0-9+/=]+)' \| base64 -d", c)
+    if m and p:
+        na_files[m.group(1).rsplit('/', 1)[-1]] = base64.b64decode(p.group(1)).decode('utf-8', 'replace')
+extract_ok = any('Exec=xarchiver -x %P %F' in v for v in na_files.values())
+pack_ok = any('Exec=xarchiver -c %F' in v for v in na_files.values())
+has_xarchiver = 'xarchiver' in utils
+has_roller = 'file-roller' in utils
+has_nfr = 'nemo-fileroller' in utils
+if (len(na_files) == 2 and extract_ok and pack_ok
+        and has_xarchiver and not has_roller and not has_nfr):
+    ok('Nemo: действия «Распаковать здесь» и «Упаковать в архив…» через xarchiver, file-roller в составе нет')
+else:
+    fail(f'Nemo: действий {sorted(na_files)}, распаковка = {extract_ok}, упаковка = {pack_ok}, '
+         f'в packages[]: xarchiver = {has_xarchiver}, file-roller = {has_roller}, '
+         f'nemo-fileroller = {has_nfr}')
 
 print()
 print(f'  инфо:   custom_commands — {len(cmds)} команд')
