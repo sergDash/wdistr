@@ -10,3 +10,10 @@ Comment=Создать архив из выбранных файлов
 Exec=xarchiver -c %F
 Icon-Name=xarchiver
 Selection=notnone
+# Extensions=any обязателен: без него Nemo действие не показывает —
+# в nemo_action_file_meets_criteria (nemo-action.c) каждый выбранный
+# файл ищется в списках Extensions и Mimetypes, и при пустых обоих
+# found_match остаётся FALSE (опыт 2026-12-08: «Распаковать здесь»
+# появился, «Упаковать» — нет). any снимает проверку типа: упаковывать
+# можно и файлы, и папки.
+Extensions=any;

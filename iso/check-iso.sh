@@ -1034,14 +1034,19 @@ for c in na_cmds:
         na_files[m.group(1).rsplit('/', 1)[-1]] = base64.b64decode(p.group(1)).decode('utf-8', 'replace')
 extract_ok = any('Exec=xarchiver -x %P %F' in v for v in na_files.values())
 pack_ok = any('Exec=xarchiver -c %F' in v for v in na_files.values())
+# Extensions=any обязателен для «Упаковать»: при пустых Extensions и
+# Mimetypes Nemo действие не показывает (опыт 2026-12-08)
+pack_ext_ok = any('Exec=xarchiver -c %F' in v and 'Extensions=any;' in v
+                  for v in na_files.values())
 has_xarchiver = 'xarchiver' in utils
 has_roller = 'file-roller' in utils
 has_nfr = 'nemo-fileroller' in utils
-if (len(na_files) == 2 and extract_ok and pack_ok
+if (len(na_files) == 2 and extract_ok and pack_ok and pack_ext_ok
         and has_xarchiver and not has_roller and not has_nfr):
     ok('Nemo: действия «Распаковать здесь» и «Упаковать в архив…» через xarchiver, file-roller в составе нет')
 else:
     fail(f'Nemo: действий {sorted(na_files)}, распаковка = {extract_ok}, упаковка = {pack_ok}, '
+         f'Extensions=any = {pack_ext_ok}, '
          f'в packages[]: xarchiver = {has_xarchiver}, file-roller = {has_roller}, '
          f'nemo-fileroller = {has_nfr}')
 
