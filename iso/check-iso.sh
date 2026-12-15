@@ -1055,6 +1055,13 @@ else:
          f'в packages[]: xarchiver = {has_xarchiver}, file-roller = {has_roller}, '
          f'nemo-fileroller = {has_nfr}')
 
+# 58. Состав: telegram-desktop из extra в packages[] (решение 2026-12-13) —
+# родной бинарный пакет, ставится pacstrap, не AUR-сборка
+if 'telegram-desktop' in utils:
+    ok('состав: telegram-desktop в packages[]')
+else:
+    fail('состав: в packages[] нет telegram-desktop')
+
 print()
 print(f'  инфо:   custom_commands — {len(cmds)} команд')
 print(f'Итог: провалов — {fails}')
