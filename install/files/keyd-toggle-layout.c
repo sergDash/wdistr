@@ -72,19 +72,30 @@ static int find_user_home(char *out, size_t outsz)
 
     char line[512];
     while (fgets(line, sizeof(line), f) != NULL) {
-        /* поля /etc/passwd: name:passwd:uid:gid:gecos:home:shell */
+        /* поля /etc/passwd: name:passwd:uid:gid:gecos:home:shell.
+         * Разбираем вручную, а не strtok_r: у serg пустое поле gecos
+         * ("1000:1000::/home/serg") — strtok_r склеивает пустые поля,
+         * и home уезжал на /usr/bin/fish (опыт 2026-12-16: setxkbmap
+         * не находил XAUTHORITY, раскладка не переключалась). */
         char *uid_s = NULL;
         char *home = NULL;
         int field = 0;
-        char *save = NULL;
-        for (char *tok = strtok_r(line, ":\n", &save); tok != NULL;
-             tok = strtok_r(NULL, ":\n", &save)) {
+        char *tok = line;
+        for (;;) {
+            char *colon = strchr(tok, ':');
+            if (colon != NULL) {
+                *colon = '\0';
+            }
             if (field == 2) {
                 uid_s = tok;
             } else if (field == 5) {
                 home = tok;
             }
             field++;
+            if (colon == NULL) {
+                break;
+            }
+            tok = colon + 1;
         }
         if (uid_s == NULL || home == NULL) {
             continue;

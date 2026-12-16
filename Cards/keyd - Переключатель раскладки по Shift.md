@@ -52,6 +52,11 @@ rightshift = overload(shift, command(/usr/local/bin/keyd-toggle-layout))
 3. Готовит окружение X: `DISPLAY` из окружения или `:0`; `XAUTHORITY`
    из окружения или `/home/<первый uid 1000+>/.Xauthority` (поиск по
    `/etc/passwd`; имя пользователя не захардкожено — решение 2026-10-08).
+   Ловушка (опыт 2026-12-16): разбирать passwd через `strtok_r` нельзя —
+   у serg пустой gecos (`1000:1000::/home/serg`), `strtok_r` склеивает
+   пустые поля, и home уезжал на `/usr/bin/fish`, XAUTHORITY не
+   находился, setxkbmap молча падал «Cannot open display». Парсер
+   в утилите ручной, по ':' с сохранением пустых полей.
 4. Запускает `setxkbmap -layout <порядок>` и ждёт его. Порядок — как в
    прежнем скрипте: активная раскладка первой, группа 0: `ru,us` или
    `us,ru`. X не запущен — setxkbmap завершится ошибкой (stderr у keyd
