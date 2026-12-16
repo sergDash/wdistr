@@ -48,7 +48,8 @@ unsquashfs -d "$TMP/x" -f "$SFS" \
     etc/pacman.d/hooks/wdistr-ghostty.hook \
     etc/pacman.d/hooks/wdistr-cinnamon.hook \
     usr/local/share/wdistr/cinnamon-appmenu.css \
-    usr/local/bin/opencode >/dev/null
+    usr/local/bin/opencode \
+    usr/local/bin/keyd-toggle-layout >/dev/null
 
 # Листинг всех файлов образа: права и состав без распаковки
 unsquashfs -ll "$SFS" > "$TMP/list.txt"
@@ -63,7 +64,8 @@ python3 - "$TMP/x/root/wdistr/archinstall-config.json" \
          "$TMP/x/etc/pacman.d/hooks/wdistr-mirrors.hook" \
          "$TMP/x/etc/pacman.d/hooks/wdistr-ghostty.hook" \
          "$TMP/x/etc/pacman.d/hooks/wdistr-cinnamon.hook" \
-         "$TMP/x/usr/local/share/wdistr/cinnamon-appmenu.css" <<'PYEOF'
+         "$TMP/x/usr/local/share/wdistr/cinnamon-appmenu.css" \
+         "$TMP/x/usr/local/bin/keyd-toggle-layout" <<'PYEOF'
 import base64
 import json
 import os
@@ -73,7 +75,7 @@ import sys
 (cfg_path, setup_path, mirror_path, symlink_path, list_path,
  mirrors_path, gai_hook_path, mirrors_hook_path,
  ghostty_hook_path, cinnamon_hook_path,
- cinnamon_css_path) = sys.argv[1:12]
+ cinnamon_css_path, ktl_path) = sys.argv[1:13]
 
 fails = 0
 
@@ -1061,6 +1063,41 @@ if 'telegram-desktop' in utils:
     ok('состав: telegram-desktop в packages[]')
 else:
     fail('состав: в packages[] нет telegram-desktop')
+
+# 59. Переключатель раскладки keyd: скрипт заменён утилитой (решение
+# 2026-12-16). Причина: скрипт на каждый тап делал setxkbmap с
+# пересборкой XKB-карты (14-18 мс) и getent|awk — под нагрузкой первая
+# буква после отпускания Shift уходила в старую раскладку. Утилита
+# меняет активную группу X через XkbLockGroup (карта us,ru ставится
+# один раз при старте X — 99-wdistr-keyboard.conf, группа 0=us, 1=ru),
+# без X переключает только консоль (loadkeys). Проверяем: в образе и в
+# доставке бинарник ELF (не shell-скрипт), xorg-конфиг доставлен и
+# содержит обе раскладки.
+ktl_cmds = [c for c in cmds if '/usr/local/bin/keyd-toggle-layout' in c]
+xk_cmds = [c for c in cmds if '/etc/X11/xorg.conf.d/99-wdistr-keyboard.conf' in c]
+ktl_elf_img = False
+try:
+    with open(ktl_path, 'rb') as fh:
+        ktl_elf_img = fh.read(4) == b'\x7fELF'
+except OSError:
+    pass
+ktl_elf_cmd = False
+for c in ktl_cmds:
+    m = re.search(r"echo '([A-Za-z0-9+/=]+)' \| base64 -d", c)
+    if m and base64.b64decode(m.group(1))[:4] == b'\x7fELF':
+        ktl_elf_cmd = True
+xk_ok = False
+for c in xk_cmds:
+    m = re.search(r"echo '([A-Za-z0-9+/=]+)' \| base64 -d", c)
+    if m:
+        xk_txt = base64.b64decode(m.group(1)).decode('utf-8', 'replace')
+        if 'Option "XkbLayout" "us,ru"' in xk_txt:
+            xk_ok = True
+if ktl_elf_img and ktl_elf_cmd and xk_cmds and xk_ok:
+    ok('keyd: переключатель — ELF-утилита (в образе и доставке), 99-wdistr-keyboard.conf с XkbLayout us,ru')
+else:
+    fail(f'keyd: ELF в образе = {ktl_elf_img}, ELF в доставке = {ktl_elf_cmd}, '
+         f'xorg-конфиг доставлен = {bool(xk_cmds)}, XkbLayout us,ru = {xk_ok}')
 
 print()
 print(f'  инфо:   custom_commands — {len(cmds)} команд')
