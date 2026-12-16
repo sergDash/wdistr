@@ -5,46 +5,54 @@
  * в любом месте: в TTY без X, в графической сессии, в TTY при живом X.
  * Это не демон, а короткоживущий процесс на одно срабатывание.
  *
- * Заменил shell-скрипт toggle-layout.sh (опыт 2026-12-16): тот на каждый
- * тап запускал getent|awk (~3-5 мс), setxkbmap (пересборка XKB-карты,
- * 14-18 мс) и loadkeys по готовой карте (~21 мс, замер 2026-09-27).
- * Под нагрузкой процессоры вставали в общую очередь CFS, и первая буква
- * после отпускания Shift успевала уйти в старую раскладку.
+ * Заменил shell-скрипт toggle-layout.sh (2026-12-16): тот на каждый тап
+ * запускал getent|awk (~3-5 мс), setxkbmap (14-18 мс) и loadkeys по
+ * готовой карте (~21 мс, замер 2026-09-27). Здесь то же самое по смыслу,
+ * но без лишних процессов: домашний каталог пользователя читается из
+ * /etc/passwd, setxkbmap и loadkeys — напрямую, плюс попытка RT.
  *
- * Здесь X-раскладка меняется через XkbLockGroup: карта XKB
- * (us,ru — ставится один раз при старте X, см. xorg.conf.d
- * 99-wdistr-keyboard.conf) не пересобирается, группа 0 = us, 1 = ru.
- * XkbLockGroup — это смена номера активной группы в состоянии
- * клавиатуры X-сервера, единицы миллисекунд.
+ * ПОЧЕМУ НЕ XkbLockGroup (опыт 2026-12-16): вариант с переключением
+ * активной группы X (XkbLockGroup при однажды выставленной карте us,ru)
+ * в Cinnamon не работает. X11-бэкенд Muffin (meta-backend-x11-cm.c)
+ * на XkbStateNotify возвращает группу к своему внутреннему locked_group:
+ * любой внешний XkbLockGroup откатывается назад (проверено: группа
+ * держится, пока процесс cinnamon остановлен; его же переключение через
+ * D-Bus ActivateInputSourceIndex занимает 4-30+ мс — не быстрее).
+ * Поэтому раскладка X меняется прежним, проверенным способом —
+ * setxkbmap с перестановкой раскладок местами (группа 0 — активная).
+ * Карта X ставится setxkbmap'ом при каждом тапе, как и прежним скриптом;
+ * Cinnamon её не откатывает.
  *
- * Если X не запущен (или не открылся) — X-часть молча пропускается,
- * переключается только консоль. Состояние us/ru хранится в
- * /tmp/keyd-layout-state тем же путём, что и у прежнего скрипта:
- * от него зависит консольная карта и совместимость с уже установленными
- * системами/живой средой.
+ * Если X не запущен (или не открылся) — setxkbmap завершится ошибкой
+ * (stderr уходит в /dev/null у keyd), консоль переключится loadkeys.
+ * Состояние us/ru ведём в /tmp/keyd-layout-state — тем же путём, что и
+ * прежний скрипт: от него зависит консольная карта и совместимость с уже
+ * установленными системами/живой средой.
  *
  * Запускает keyd от root (как и скрипт раньше), поэтому сразу можно
- * запросить RT (SCHED_FIFO): под загрузкой CPU процесс не ждёт
- * планировщика. Если привилегий нет (ручной запуск от пользователя) —
- * ошибка игнорируется, работа продолжается в CFS.
+ * запросить RT (SCHED_FIFO): под загрузкой CPU процесс (и дочерние
+ * setxkbmap/loadkeys, они наследуют политику) не ждёт планировщика.
+ * Если привилегий нет (ручной запуск от пользователя) — ошибка
+ * игнорируется, работа продолжается в CFS.
  */
 
 #define _GNU_SOURCE
 
-#include <X11/XKBlib.h>
-#include <X11/Xlib.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <sched.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 #ifndef STATE_FILE
 #define STATE_FILE "/tmp/keyd-layout-state"
 #endif
 #define MAP_DIR    "/usr/local/share/keyd"
+#define SETXKBMAP  "/usr/bin/setxkbmap"
 #define LOADKEYS   "/usr/bin/loadkeys"
 #define LOG_FILE   "/tmp/keyd-lk.log"
 
@@ -104,13 +112,14 @@ int main(void)
     /* RT: под нагрузкой CPU (наблюдение 2026-12-16: первая буква после
      * тапа уходила в старую раскладку) переключатель не должен ждать
      * общей очереди. Привилегия есть у root (keyd); без неё — EPERM,
-     * не мешает. Приоритет 20 — как у RT-потоков аудио. */
+     * не мешает. Политика наследуется потомками setxkbmap/loadkeys.
+     * Приоритет 20 — как у RT-потоков аудио. */
     struct sched_param sp = { .sched_priority = 20 };
     (void)sched_setscheduler(0, SCHED_FIFO, &sp);
 
-    /* Состояние: файл — единственный источник истины и для X-группы,
-     * и для консольной карты (так же было в скрипте). Нет файла или
-     * мусор — начинаем с us. */
+    /* Состояние: файл — единственный источник истины и для X, и для
+     * консольной карты (так же было в скрипте). Нет файла — начинаем
+     * с us. */
     char state[8] = "us";
     FILE *f = fopen(STATE_FILE, "r");
     if (f != NULL) {
@@ -124,23 +133,26 @@ int main(void)
     }
 
     const char *target;
+    const char *layout; /* порядок: активная раскладка — первой (группа 0) */
     if (strcmp(state, "us") == 0) {
         target = "ru";
+        layout = "ru,us";
     } else if (strcmp(state, "ru") == 0) {
         target = "us";
+        layout = "us,ru";
     } else {
         return 1; /* неизвестное состояние — не трогаем ни X, ни консоль */
     }
 
     /*
-     * X-часть. keyd работает от root без пользовательского окружения,
-     * поэтому дисплей и XAUTHORITY задаём сами; если они уже в окружении
+     * X-часть: setxkbmap ставит карту с активной раскладкой в группе 0.
+     * keyd работает от root без пользовательского окружения, поэтому
+     * дисплей и XAUTHORITY задаём сами; если они уже в окружении
      * (ручной запуск/тест) — уважаем их.
      */
     const char *display = getenv("DISPLAY");
     if (display == NULL || *display == '\0') {
-        display = ":0";
-        setenv("DISPLAY", display, 1);
+        setenv("DISPLAY", ":0", 1);
     }
     if (getenv("XAUTHORITY") == NULL) {
         char home[256];
@@ -151,15 +163,16 @@ int main(void)
         }
     }
 
-    Display *dpy = XOpenDisplay(display);
-    if (dpy != NULL) {
-        /* Карта us,ru: группа 0 = us, группа 1 = ru */
-        unsigned int group = (strcmp(target, "ru") == 0) ? 1 : 0;
-        XkbLockGroup(dpy, XkbUseCoreKbd, group);
-        XSync(dpy, False);
-        XCloseDisplay(dpy);
+    pid_t pid = fork();
+    if (pid == 0) {
+        execl(SETXKBMAP, "setxkbmap", "-layout", layout, (char *)NULL);
+        _exit(127);
     }
-    /* dpy == NULL (X не запущен, нет авторизации) — идём на консоль */
+    if (pid > 0) {
+        /* ждём setxkbmap — консоль не должна опережать X (как в скрипте) */
+        waitpid(pid, NULL, 0);
+    }
+    /* X не запущен/не открылся — setxkbmap вышел с ошибкой, идём на консоль */
 
     f = fopen(STATE_FILE, "w");
     if (f != NULL) {
@@ -172,7 +185,7 @@ int main(void)
      * (21 мс против ~150 мс при loadkeys по имени — замер 2026-09-27).
      * Если файла карты нет — fallback на loadkeys по имени.
      * Скрипт выполнял loadkeys ПОСЛЕ setxkbmap; здесь так же: консоль
-     * следует за X-группой и в X-ввод не попадает (keyd команду не ждёт,
+     * следует за X и в X-ввод не попадает (keyd команду не ждёт,
      * ввод не блокируется). stderr — в тот же /tmp/keyd-lk.log, что
      * писал скрипт.
      */

@@ -1065,14 +1065,15 @@ else:
     fail('состав: в packages[] нет telegram-desktop')
 
 # 59. Переключатель раскладки keyd: скрипт заменён утилитой (решение
-# 2026-12-16). Причина: скрипт на каждый тап делал setxkbmap с
-# пересборкой XKB-карты (14-18 мс) и getent|awk — под нагрузкой первая
-# буква после отпускания Shift уходила в старую раскладку. Утилита
-# меняет активную группу X через XkbLockGroup (карта us,ru ставится
-# один раз при старте X — 99-wdistr-keyboard.conf, группа 0=us, 1=ru),
-# без X переключает только консоль (loadkeys). Проверяем: в образе и в
-# доставке бинарник ELF (не shell-скрипт), xorg-конфиг доставлен и
-# содержит обе раскладки.
+# 2026-12-16). Утилита без лишних процессов (домашний каталог из
+# /etc/passwd, setxkbmap и loadkeys напрямую, RT), но X-раскладку
+# меняет ПРЕЖНИМ способом — setxkbmap с перестановкой раскладок.
+# Вариант с XkbLockGroup отклонён по опыту 2026-12-16: X11-бэкенд
+# Muffin (meta-backend-x11-cm.c) на XkbStateNotify откатывает внешнюю
+# группу к своему locked_group (запрос — группа держится, пока процесс
+# cinnamon остановлен; его же переключение через D-Bus — 4-30+ мс).
+# Проверяем: в образе и в доставке бинарник ELF (не shell-скрипт),
+# а xorg-конфиг 99-wdistr-keyboard.conf в доставку не вернулся.
 ktl_cmds = [c for c in cmds if '/usr/local/bin/keyd-toggle-layout' in c]
 xk_cmds = [c for c in cmds if '/etc/X11/xorg.conf.d/99-wdistr-keyboard.conf' in c]
 ktl_elf_img = False
@@ -1086,18 +1087,11 @@ for c in ktl_cmds:
     m = re.search(r"echo '([A-Za-z0-9+/=]+)' \| base64 -d", c)
     if m and base64.b64decode(m.group(1))[:4] == b'\x7fELF':
         ktl_elf_cmd = True
-xk_ok = False
-for c in xk_cmds:
-    m = re.search(r"echo '([A-Za-z0-9+/=]+)' \| base64 -d", c)
-    if m:
-        xk_txt = base64.b64decode(m.group(1)).decode('utf-8', 'replace')
-        if 'Option "XkbLayout" "us,ru"' in xk_txt:
-            xk_ok = True
-if ktl_elf_img and ktl_elf_cmd and xk_cmds and xk_ok:
-    ok('keyd: переключатель — ELF-утилита (в образе и доставке), 99-wdistr-keyboard.conf с XkbLayout us,ru')
+if ktl_elf_img and ktl_elf_cmd and not xk_cmds:
+    ok('keyd: переключатель — ELF-утилита (в образе и доставке), без xorg-конфига XkbLockGroup')
 else:
     fail(f'keyd: ELF в образе = {ktl_elf_img}, ELF в доставке = {ktl_elf_cmd}, '
-         f'xorg-конфиг доставлен = {bool(xk_cmds)}, XkbLayout us,ru = {xk_ok}')
+         f'лишний xorg-конфиг доставлен = {bool(xk_cmds)}')
 
 print()
 print(f'  инфо:   custom_commands — {len(cmds)} команд')

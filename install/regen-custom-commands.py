@@ -361,18 +361,15 @@ def main() -> None:
         # с паролем из setup; встроенный ключ был лишней скрытой связью
         # и лишним base64 в конфиге
         # keyd: конфиг раскладок и переключатель (утилита 2026-12-16,
-        # заменила shell-скрипт toggle-layout.sh: тот делал setxkbmap с
-        # пересборкой XKB-карты, 14-18 мс). Утилита меняет активную
-        # группу X через XkbLockGroup (1-2 мс), затем консоль loadkeys
-        # по готовым картам; без X — только консоль. Исходник —
-        # install/files/keyd-toggle-layout.c, бинарник x86_64 (17 КБ).
+        # заменила shell-скрипт toggle-layout.sh). X меняется setxkbmap
+        # с перестановкой раскладок (группа 0 — активная), консоль —
+        # loadkeys по готовым картам; XkbLockGroup НЕ используется:
+        # X11-бэкенд Muffin (meta-backend-x11-cm.c) на XkbStateNotify
+        # откатывает внешнюю группу к своему locked_group — опыт
+        # 2026-12-16. В утилите — RT и чтение /etc/passwd без getent|awk.
+        # Исходник — install/files/keyd-toggle-layout.c.
         deliver(FILES / "keyd.conf", "/etc/keyd/default.conf"),
         deliver(FILES / "keyd-toggle-layout", "/usr/local/bin/keyd-toggle-layout", "755"),
-        # Две группы X: 99-* перекрывает XkbLayout "us" из
-        # 00-keyboard.conf (localectl/archinstall) — для InputClass
-        # поздний файл перекрывает ранний (man xorg.conf). Группа 0 = us,
-        # 1 = ru — номера, которыми оперирует XkbLockGroup в утилите.
-        deliver(FILES / "xorg-keyboard.conf", "/etc/X11/xorg.conf.d/99-wdistr-keyboard.conf"),
         # Serial-доступ к платам Arduino для залогиненного пользователя
         # (uaccess вместо группы uucp; рецептура Arch wiki). arduino-ide-bin
         # udev-правил не ставит — без них загрузка скетча падает по
