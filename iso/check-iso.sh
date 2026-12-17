@@ -934,16 +934,17 @@ oc_files = {}
 if len(oc_cmd) == 1:
     for b64, dst in re.findall(r"echo '([A-Za-z0-9+/=\n]+)' \| base64 -d > ([^ &]+)", oc_cmd[0]):
         oc_files[dst.rsplit('/', 1)[-1]] = base64.b64decode(b64)
-need = ['opencode.fish', 'opencode-1.patch', 'opencode-2.patch',
-        'opencode-3.patch', 'opencode-4.patch']
+need = ['opencode.fish', 'opencode-peaks.ts'] + [
+    f'opencode-{n}.patch' for n in range(1, 8)]
 missing_oc = [n for n in need if n not in oc_files]
 recipe = oc_files.get('opencode.fish', b'')
 patches_glob = b'~/bin/opencode-*.patch' in recipe
 no_wrapper = b'opencode2' not in recipe
 bin_glob = '/usr/local/bin/opencode*' in setup
 if not missing_oc and patches_glob and no_wrapper and bin_glob:
-    ok(f'opencode: в ~/bin {len(oc_files)} файлов, рецепт берёт opencode-*.patch, '
-       f'обёртки нет, setup-continue копирует /usr/local/bin/opencode*')
+    ok(f'opencode: в ~/bin {len(oc_files)} файлов (рецепт, 7 патчей, opencode-peaks.ts), '
+       f'рецепт берёт opencode-*.patch, обёртки нет, '
+       f'setup-continue копирует /usr/local/bin/opencode*')
 else:
     fail(f'opencode: файлов {len(oc_files)}, не хватает {missing_oc or "—"}, '
          f'маска патчей = {patches_glob}, обёртка отсутствует = {no_wrapper}, '
@@ -1092,6 +1093,28 @@ if ktl_elf_img and ktl_elf_cmd and not xk_cmds:
 else:
     fail(f'keyd: ELF в образе = {ktl_elf_img}, ELF в доставке = {ktl_elf_cmd}, '
          f'лишний xorg-конфиг доставлен = {bool(xk_cmds)}')
+
+# 60. Сборка opencode 2.6.3 (обновление 2026-12-18): v2.6.3 встраивает
+# в CLI Rune Web bundle из packages/desktop/target/web — сборкой
+# scripts/web.ps1 (PowerShell) с wasm-целью Rust и wasm-bindgen ровно
+# версии из Cargo.lock. Зависимости: powershell-bin — в AUR-списке
+# первого запуска, rustup и binaryen (wasm-opt) — в packages[];
+# рецепт в ~/bin зовёт pwsh scripts/web.ps1 и opencode-peaks.ts.
+# wasm-bindgen-cli 0.2.129 ставится `cargo install` вручную (пакет
+# wasm-bindgen из extra отстаёт — версия сверяется строго).
+build_deps_ok = ('rustup' in utils and 'binaryen' in utils
+                 and 'powershell-bin' in aur_list)
+recipe = oc_files.get('opencode.fish', b'')
+web_ok = b'scripts/web.ps1' in recipe and b'opencode-peaks.ts' in recipe
+if build_deps_ok and web_ok:
+    ok('opencode: сборка 2.6.3 — rustup/binaryen в packages[], '
+       'powershell-bin в AUR-списке, рецепт зовёт web.ps1 и opencode-peaks.ts')
+else:
+    fail(f'opencode 2.6.3: rustup = {"rustup" in utils}, '
+         f'binaryen = {"binaryen" in utils}, '
+         f'powershell-bin в AUR = {"powershell-bin" in aur_list}, '
+         f'рецепт: web.ps1 = {b"scripts/web.ps1" in recipe}, '
+         f'opencode-peaks.ts = {b"opencode-peaks.ts" in recipe}')
 
 print()
 print(f'  инфо:   custom_commands — {len(cmds)} команд')

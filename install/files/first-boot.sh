@@ -184,6 +184,7 @@ vectorcraft
 wordcraft
 gridcraft
 drawio-desktop-bin
+powershell-bin
 beekeeper-studio
 "
 for pkg in $AUR_PACKAGES; do

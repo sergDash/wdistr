@@ -1,0 +1,43 @@
+From 4c90e189f171c79fd261ee828ae4954310cabb7e Mon Sep 17 00:00:00 2001
+From: user <user@example.com>
+Date: Fri, 18 Dec 2026 01:12:26 +0300
+Subject: [PATCH] fix(core): read the Go allowance with a workspace-less
+ Console key
+
+---
+ packages/core/src/usage-limits.ts | 19 ++++++++++++++-----
+ 1 file changed, 14 insertions(+), 5 deletions(-)
+
+diff --git a/packages/core/src/usage-limits.ts b/packages/core/src/usage-limits.ts
+index 85a2090..f39180c 100644
+--- a/packages/core/src/usage-limits.ts
++++ b/packages/core/src/usage-limits.ts
+@@ -68,11 +68,20 @@ export const layer = Layer.effect(
+           consoleCredential && workspace
+             ? readBudgets(http, server, consoleCredential)
+             : Effect.succeed([]),
+-          goCredential
+-            ? readGo(http, server, goCredential)
+-            : consoleCredential && workspace
+-              ? readGo(http, server, consoleCredential, workspace)
+-              : Effect.succeed(undefined),
++          // A Console key without a workspace still serves Go: the account holds the allowance there, and
++          // the meters are the only sign of it, so the Go read must not wait for a workspace. A failed read
++          // stays at that level as well, so a refused or unreachable Go endpoint never takes the budgets
++          // down with it; the reason goes to the log.
++          (
++            goCredential
++              ? readGo(http, server, goCredential)
++              : consoleCredential
++                ? readGo(http, server, consoleCredential, workspace)
++                : Effect.succeed(undefined)
++          ).pipe(
++            Effect.tapError((error) => Effect.logWarning("Go usage limits unavailable", { reason: error.message })),
++            Effect.orElseSucceed(() => undefined),
++          ),
+         ],
+         { concurrency: 2 },
+       ).pipe(
+-- 
+2.56.1
+

@@ -1,0 +1,428 @@
+From d0dcf7551f187401c3ebb91fa4d09a326947d9f7 Mon Sep 17 00:00:00 2001
+From: user <user@example.com>
+Date: Fri, 18 Dec 2026 01:12:26 +0300
+Subject: [PATCH] feat(tui): show peak tariff, last request and a spend
+ sparkline
+
+---
+ packages/tui/src/context/data.tsx             |   4 +
+ .../src/feature-plugins/sidebar/context.tsx   | 315 ++++++++++++++++--
+ .../tui/src/feature-plugins/sidebar/tariff.ts |  22 ++
+ 3 files changed, 312 insertions(+), 29 deletions(-)
+ create mode 100644 packages/tui/src/feature-plugins/sidebar/tariff.ts
+
+diff --git a/packages/tui/src/context/data.tsx b/packages/tui/src/context/data.tsx
+index ddfc119..521fdf3 100644
+--- a/packages/tui/src/context/data.tsx
++++ b/packages/tui/src/context/data.tsx
+@@ -24,6 +24,10 @@ export const { use: useData, provider: DataProvider, context: DataContext } = cr
+       // Live tool events carry screenshots as inline base64, which open tabs would otherwise hold for the whole run.
+       // Read per event, so toggling previews applies to new results without a restart.
+       omitToolFileData: () => !transcriptMedia(),
++      // The sidebar's spend graph shows 25 steps, and one page of 20 messages holds fewer
++      // steps than that after a tool-heavy stretch, so the graph would stop short of its
++      // width. Sixty messages fill the row without reading the whole transcript.
++      initialMessageLimit: () => 60,
+     })
+     // Turning previews on brings back the screenshots dropped while they were off.
+     createEffect(
+diff --git a/packages/tui/src/feature-plugins/sidebar/context.tsx b/packages/tui/src/feature-plugins/sidebar/context.tsx
+index 8a8d46e..adfbdce 100644
+--- a/packages/tui/src/feature-plugins/sidebar/context.tsx
++++ b/packages/tui/src/feature-plugins/sidebar/context.tsx
+@@ -9,12 +9,97 @@ import type {
+ } from "@opencode/client"
+ import { createMemo, createSignal, onCleanup, onMount, Show } from "solid-js"
+ import { contextUsage } from "../../util/session"
++import { tariff, type TariffRate } from "./tariff"
+ 
+ const money = new Intl.NumberFormat("en-US", {
+   style: "currency",
+   currency: "USD",
+ })
+ 
++// A single request is worth less than a cent, which the session formatter rounds away.
++function preciseMoney(value: number) {
++  if (value === 0) return "$0"
++  if (value < 0.00005) return "<$0.0001"
++  return `$${value.toFixed(4)}`
++}
++
++// The multiplier in force at an instant, so a request made in a peak window keeps its
++// doubled price after the window closes.
++function factorAt(rule: TariffRate | undefined, at: number) {
++  if (!rule) return 1
++  const date = new Date(at)
++  if (!rule.days.includes(date.getUTCDay())) return 1
++  const minute = date.getUTCHours() * 60 + date.getUTCMinutes()
++  for (const [start, end] of rule.windows) {
++    if (minute >= start && minute < end) return rule.factor
++  }
++  return 1
++}
++
++// Windows are published in UTC and shown here on the local clock. Clock times alone
++// are enough while a window stays inside one local day; a window shifted across local
++// midnight would also need its local weekday named.
++function clockAt(at: number) {
++  const date = new Date(at)
++  return `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`
++}
++
++function localClock(utcMinute: number, now: number) {
++  const date = new Date(now)
++  const midnight = Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate())
++  return clockAt(midnight + utcMinute * 60_000)
++}
++
++// The state line carries the local instant it was evaluated at, so the clock the
++// windows are shown on is visible and cannot be mistaken for UTC.
++function peakLine(rule: TariffRate, now: number) {
++  const current = factorAt(rule, now)
++  const windows = rule.windows.map(([start, end]) => `${localClock(start, now)}–${localClock(end, now)}`)
++  return { current, factor: rule.factor, at: clockAt(now), windows: windows.join(" + ") }
++}
++
++// What the row is meant to say, in the reader's terms. A fresh session keeps the line low
++// and lively: cheap requests differ by a step, so the bars jump around the floor, and that
++// is the good state. As the context fills, the same requests move into ▄ and ▅ without any
++// spike, so growing tension shows up as a raised level rather than as noise. The full
++// column is reserved for a cache miss or a large fresh input, which is the other signal.
++// One row therefore carries both: the level answers "how tense is this session", the spikes
++// answer "where did the money go".
++//
++// Sparkline levels, cheapest to highest. ▆ and ▇ are left out on purpose: the ordinary
++// band fills the five lower cells, and a price above the last bound jumps a level and a
++// half straight to the full column, so a peak reads as a peak instead of one more step.
++const bars = "▁▂▃▄▅█"
++
++// Cell bounds in dollars, cheapest first: ▁ takes everything up to $0.0005, then ▂ $0.001,
++// ▃ $0.0015 and ▄ $0.002 in equal steps of half a tenth of a cent, and ▅ runs from $0.002
++// to $0.006 as the "expensive but expected" band — peak-tariff steps of a large session,
++// long answers, a first request after a reset. A price over $0.006 fills the column: that
++// is where fresh input finally outweighs the cached prompt (89k fresh tokens against 115k
++// cached ones, versus 1.7k against 165k below it), so the top bar marks a cache miss rather
++// than a merely big session. The five lower cells keep the ordinary run readable, and the
++// missing ▆/▇ make a peak jump a visible level and a half instead of one step.
++//
++// If this scale is ever reworked on request, say up front that these are not arbitrary
++// numbers: the linear lower band, the dropped ▆/▇ and the $0.006 peak bound are what
++// produce the two readings above — tension as a level, money jumps as spikes — and they
++// were chosen after measuring 3.7k real requests. Any single number may be changed with a
++// reason; the idea behind them is what must not be lost.
++const priceBounds = [0.0005, 0.001, 0.0015, 0.002, 0.006]
++
++// The cell a price falls in: 0 is the bottom glyph, priceBounds.length the top one.
++function cellOf(cost: number) {
++  let cell = 0
++  while (cell < priceBounds.length && cost > priceBounds[cell]) cell++
++  return cell
++}
++
++function sparkline(costs: readonly number[]) {
++  const cells = []
++  for (const cost of costs) cells.push(bars[cellOf(cost)])
++  return cells.join("")
++}
++
+ // The server records cost = 0 when a subscription covers a request, so price the
+ // recorded tokens from the catalog instead. A cache miss spends fresh input tokens
+ // instead of cache reads, which is why this sum jumps when the context stops being
+@@ -25,27 +110,9 @@ function catalogSpend(messages: readonly SessionMessageInfo[], models: readonly
+     if (message.type !== "assistant") continue
+     const tokens = message.tokens
+     if (!tokens) continue
+-    let model: ModelInfo | undefined
+-    for (const item of models) {
+-      if (item.providerID !== message.model.providerID) continue
+-      if (item.id !== message.model.id) continue
+-      model = item
+-      break
+-    }
++    const model = findModel(models, message.model)
+     if (!model) continue
+-    // Long-context pricing replaces the base entry once the request crosses a tier.
+-    const context = tokens.input + tokens.cache.read + tokens.cache.write
+-    let price: ModelCost | undefined
+-    for (const item of model.cost) {
+-      if (!item.tier) {
+-        if (!price) price = item
+-        continue
+-      }
+-      if (item.tier.type !== "context") continue
+-      if (context <= item.tier.size) continue
+-      if (price?.tier && price.tier.size >= item.tier.size) continue
+-      price = item
+-    }
++    const price = priceFor(model, tokens.input + tokens.cache.read + tokens.cache.write)
+     if (!price) continue
+     total +=
+       (tokens.input * price.input +
+@@ -57,6 +124,136 @@ function catalogSpend(messages: readonly SessionMessageInfo[], models: readonly
+   return total
+ }
+ 
++// Long-context pricing replaces the base entry once the request crosses a tier.
++function priceFor(model: ModelInfo, context: number) {
++  let price: ModelCost | undefined
++  for (const item of model.cost) {
++    if (!item.tier) {
++      if (!price) price = item
++      continue
++    }
++    if (item.tier.type !== "context") continue
++    if (context <= item.tier.size) continue
++    if (price?.tier && price.tier.size >= item.tier.size) continue
++    price = item
++  }
++  return price
++}
++
++type Step = {
++  readonly cost: number
++  /** Prompt tokens the step carried, the size the context has grown to. */
++  readonly prompt: number
++  /** Reusable share of the prompt: `cache.read / (input + cache.read + cache.write)`. */
++  readonly share: number
++  readonly model: string
++  /** Prompt tokens charged at the fresh input price, the part a cache reset exposes. */
++  readonly fresh: number
++}
++
++// What one step cost at the base tariff: the recorded charge when the provider billed one,
++// otherwise the catalog price of its tokens. The peak multiplier is left out on purpose:
++// multiplying the bar would show a doubled tariff as doubled work, and the tension it adds
++// was never spent by the session. The tariff keeps its own line under the chart instead.
++function requestStep(message: SessionMessageInfo, models: readonly ModelInfo[]) {
++  if (message.type !== "assistant") return undefined
++  const tokens = message.tokens
++  if (!tokens) return undefined
++  const prompt = tokens.input + tokens.cache.read + tokens.cache.write
++  const share = prompt > 0 ? tokens.cache.read / prompt : 0
++  const model = `${message.model.providerID}/${message.model.id}`
++  if (message.cost !== undefined && message.cost > 0) {
++    return { cost: message.cost, prompt, share, model, fresh: tokens.input }
++  }
++  const info = findModel(models, message.model)
++  if (!info) return undefined
++  const price = priceFor(info, prompt)
++  if (!price) return undefined
++  return {
++    cost:
++      (tokens.input * price.input +
++        (tokens.output + tokens.reasoning) * price.output +
++        tokens.cache.read * price.cache.read +
++        tokens.cache.write * price.cache.write) /
++      1_000_000,
++    prompt,
++    share,
++    model,
++    fresh: tokens.input,
++  }
++}
++
++// A reset shows up as the reusable share collapsing between consecutive steps of the
++// same model. The first request of a session and a model switch have nothing to compare
++// against, and a small prompt has little to reuse, so neither is marked.
++function cacheDrop(previous: Step | undefined, step: Step) {
++  if (!previous || previous.model !== step.model) return false
++  return previous.share >= 0.5 && step.share <= previous.share - 0.25 && step.fresh >= 10_000
++}
++
++// Steps shown in the sparkline. One more is read as a baseline so the oldest visible
++// step can be marked too; bars stay chronological, the newest request is rightmost.
++// Twenty-five cells fit the sidebar's 37-column content width, so a longer window would
++// only be clipped.
++const history = 25
++
++// How many eighths of the column each cell fills. The ladder skips ▆ and ▇, so the top cell
++// is a jump of three: a request that lands there lifts the reading the way the eye sees it.
++const weights = [1, 2, 3, 4, 5, 8]
++
++// How full the column has to be before the graph itself speaks. Half the column is where the
++// session stops paying mostly for the work it does and starts paying for the context; 60% is
++// where that reading is no longer a warning but an argument for a fresh session. No separate
++// money constant is needed: the line the reader is already looking at carries the threshold,
++// and only its colour changes.
++//
++// The reading is deliberately instantaneous: it covers the last 25 steps and falls as soon as
++// they get cheaper, because a session is worth continuing exactly while the work pays for
++// itself. A cumulative spend-per-context ratio was tried as the signal and rejected: it is a
++// sunk-cost figure, it never forgets an early spike — in the local history it crossed one
++// upward four times and never came back down — and compaction destroys it, because the
++// denominator collapses while the spend stays, so it alarms where nothing got more expensive.
++// Keep such a ratio at most as a reference number beside the spend, never as the alarm.
++const heavyFill = 0.5
++const dangerFill = 0.6
++
++// A handful of steps says nothing: the first request of a session often misses the cache and
++// lands in the top cell, which would paint a brand new session red on its first line.
++const minimumSteps = 8
++
++function fillOf(steps: readonly Step[]) {
++  if (steps.length < minimumSteps) return undefined
++  let weight = 0
++  for (const step of steps) weight += weights[cellOf(step.cost)]
++  return weight / (steps.length * weights[weights.length - 1])
++}
++
++function recentSpend(messages: readonly SessionMessageInfo[], models: readonly ModelInfo[]) {
++  const steps: Step[] = []
++  for (let index = messages.length - 1; index >= 0 && steps.length < history + 1; index--) {
++    const step = requestStep(messages[index], models)
++    if (step) steps.push(step)
++  }
++  steps.reverse()
++  const shown = steps.slice(-history)
++  const last = shown.at(-1)
++  if (!last) return { last: undefined, spark: undefined, misses: "", fill: undefined }
++  const offset = steps.length - shown.length
++  const flags = shown.map((step, index) => {
++    const position = offset + index
++    return position > 0 && cacheDrop(steps[position - 1], step)
++  })
++  const costs = shown.map((step) => step.cost)
++  return {
++    last,
++    spark: sparkline(costs),
++    fill: fillOf(shown),
++    // A non-breaking space keeps the marker line's height when no step dropped its
++    // cache, so the tariff lines below do not jump as the window slides.
++    misses: flags.map((drop) => (drop ? "^" : "\u00a0")).join(""),
++  }
++}
++
+ // The time left in a usage window, in the compact form the sidebar has room for:
+ // 4h 50m for the 5-hour window, 4d 8h for the weekly and monthly ones.
+ function remaining(resetAt: number, now: number) {
+@@ -161,6 +358,44 @@ export function SidebarContext(props: { context: Plugin.Context; sessionID: stri
+     }
+   })
+ 
++  // The tariff in force for the latest step's model. Models without peak windows have no
++  // line, rather than a misleading factor of one.
++  const peak = createMemo(() => {
++    const ref = sessionModel()
++    if (!ref) return undefined
++    const rule = tariff[`${ref.providerID}/${ref.id}`]
++    if (!rule) return undefined
++    return peakLine(rule, now())
++  })
++
++  const recent = createMemo(() => recentSpend(msg() ?? [], models() ?? []))
++
++  // One line for the session's catalog spend and the latest step, which is the figure
++  // that moves on every request.
++  const spend = createMemo(() => {
++    const last = recent().last
++    const parts: string[] = []
++    if (cost() > 0) parts.push(`${money.format(cost())} spent`)
++    if (last) parts.push(`${preciseMoney(last.cost)} last`)
++    return parts.length > 0 ? parts.join(", ") : undefined
++  })
++
++  // The token count carries the recommendation, because the size is that line's own number
++  // and a separate row would only repeat it. Below the comfortable size the line stays plain
++  // and muted; twice past it, where a step costs a cent and a half and the session's total is
++  // heading for a dollar, the whole line turns yellow and says what to do.
++  // The graph's colour is the whole verdict: it stays the theme's text colour while the
++  // column is less than half full, turns yellow when the context starts to be the reason for
++  // the bill, and red once it takes most of the column. Nothing is written out, because the
++  // reader already sees the thickness the colour follows.
++  const sparkColor = createMemo(() => {
++    const fill = recent().fill
++    if (fill === undefined) return theme.text.base
++    if (fill >= dangerFill) return theme.text.feedback.error.base
++    if (fill >= heavyFill) return theme.text.feedback.warning.base
++    return theme.text.base
++  })
++
+   onMount(() => {
+     let fetched = 0
+     const ref = () => props.context.location ?? props.context.data.location.default()
+@@ -193,11 +428,13 @@ export function SidebarContext(props: { context: Plugin.Context; sessionID: stri
+ 
+   return (
+     <>
+-      <Show when={state() || cost() > 0}>
++      <Show when={state() || cost() > 0 || recent().last || peak()}>
+         <box>
+-          <text fg={theme.text.base}>
+-            <b>Context</b>
+-          </text>
++          <Show when={state() || cost() > 0 || recent().last}>
++            <text fg={theme.text.base}>
++              <b>Context</b>
++            </text>
++          </Show>
+           <Show when={state()}>
+             {(value) => (
+               <>
+@@ -213,11 +450,31 @@ export function SidebarContext(props: { context: Plugin.Context; sessionID: stri
+               </>
+             )}
+           </Show>
+-          <Show when={cost() > 0}>
+-            <text fg={theme.text.muted}>{money.format(cost())} spent</text>
+-            <Show when={subagentCost() > 0}>
+-              <text fg={theme.text.muted}>{money.format(subagentCost())} subagents</text>
+-            </Show>
++          <Show when={spend()}>
++            {(value) => <text fg={theme.text.muted}>{value()}</text>}
++          </Show>
++          <Show when={subagentCost() > 0}>
++            <text fg={theme.text.muted}>{money.format(subagentCost())} subagents</text>
++          </Show>
++          <Show when={recent().spark}>
++            {(value) => (
++              <>
++                <text fg={sparkColor()}>{value()}</text>
++                <text fg={theme.text.feedback.warning.base}>{recent().misses}</text>
++              </>
++            )}
++          </Show>
++          <Show when={peak()}>
++            {(value) => (
++              <>
++                <text fg={value().current > 1 ? theme.text.feedback.warning.base : theme.text.muted}>
++                  Current Factor: {value().current} · {value().at}
++                </text>
++                <text fg={theme.text.muted}>
++                  x{value().factor}: {value().windows}
++                </text>
++              </>
++            )}
+           </Show>
+         </box>
+       </Show>
+diff --git a/packages/tui/src/feature-plugins/sidebar/tariff.ts b/packages/tui/src/feature-plugins/sidebar/tariff.ts
+new file mode 100644
+index 0000000..1857149
+--- /dev/null
++++ b/packages/tui/src/feature-plugins/sidebar/tariff.ts
+@@ -0,0 +1,22 @@
++// Time-of-day price multipliers from the Go catalog, keyed by `provider/model`.
++//
++// models.dev lists the Go models without multipliers and the usage endpoint carries only the
++// allowance meters, so the windows cannot be read at runtime: they come from
++// GET https://opencode.ai/inference/go/openai/v1/models. This module holds the last known
++// values, and the build replaces the block between the markers with fresh ones
++// (`opencode.fish` → `opencode-peaks.ts --write`), so a built binary cannot ship a stale
++// table. Offline builds keep what the patch carried.
++export type TariffRate = {
++  readonly factor: number
++  /** UTC weekdays as `Date#getUTCDay` numbers, 0 being Sunday. */
++  readonly days: readonly number[]
++  /** Half-open intervals in minutes from UTC midnight, `[start, end)`. */
++  readonly windows: readonly (readonly [number, number])[]
++}
++
++export const tariff: Readonly<Record<string, TariffRate>> = {
++  // tariff:begin
++  "opencode-go/deepseek-v4-pro": { factor: 2, days: [1, 2, 3, 4, 5], windows: [[60, 240], [360, 600]] },
++  "opencode-go/deepseek-v4.1-flash": { factor: 2, days: [1, 2, 3, 4, 5], windows: [[60, 240], [360, 600]] },
++  // tariff:end
++}
+-- 
+2.56.1
+

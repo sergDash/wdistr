@@ -1,19 +1,19 @@
-From 52df7742dd6d6819138b7a497a777e0ea06e9c81 Mon Sep 17 00:00:00 2001
+From 10fb80236bbc0ced9532384a12c853963c853217 Mon Sep 17 00:00:00 2001
 From: user <user@example.com>
-Date: Wed, 18 Nov 2026 19:32:15 +0300
+Date: Fri, 18 Dec 2026 01:12:26 +0300
 Subject: [PATCH] feat(tui): show Go allowance clocks in the sidebar
 
 ---
- packages/core/src/usage-limits.ts             |  66 ++++++----
- .../src/feature-plugins/sidebar/context.tsx   | 115 ++++++++++++++----
- 2 files changed, 138 insertions(+), 43 deletions(-)
+ packages/core/src/usage-limits.ts             |  68 ++++++---
+ .../src/feature-plugins/sidebar/context.tsx   | 129 ++++++++++++++----
+ 2 files changed, 146 insertions(+), 51 deletions(-)
 
 diff --git a/packages/core/src/usage-limits.ts b/packages/core/src/usage-limits.ts
-index 9d6b0f44dc..fa3de0a39d 100644
+index 0b35d9a..85a2090 100644
 --- a/packages/core/src/usage-limits.ts
 +++ b/packages/core/src/usage-limits.ts
-@@ -33,17 +33,34 @@ export const layer = Layer.effect(
-     const http = yield* HttpClient.HttpClient
+@@ -46,17 +46,34 @@ export const layer = Layer.effect(
+     })
  
      const get = Effect.fn("UsageLimits.get")(function* () {
 -      const connection = yield* integrations.connection.active(Integration.ID.make("opencode"))
@@ -57,11 +57,13 @@ index 9d6b0f44dc..fa3de0a39d 100644
          { concurrency: 2 },
        ).pipe(
          Effect.timeoutOrElse({
-@@ -51,12 +68,18 @@ export const layer = Layer.effect(
+@@ -64,13 +81,19 @@ export const layer = Layer.effect(
            orElse: () => Effect.fail(new UnavailableError({ message: "OpenCode Console usage limits timed out" })),
          }),
        )
+-      if (go !== undefined) yield* announce(workspaceID)
 +      if (!go && budgets.length === 0) return undefined
++      if (go !== undefined && workspace !== undefined) yield* announce(workspace)
        return {
 -        workspace: {
 -          id: workspaceID,
@@ -81,7 +83,7 @@ index 9d6b0f44dc..fa3de0a39d 100644
          ...(go === undefined ? {} : { go }),
          budgets,
        }
-@@ -157,15 +180,16 @@ function readGo(
+@@ -167,15 +190,16 @@ function readGo(
    http: HttpClient.HttpClient,
    server: string,
    credential: Credential.Key | Credential.OAuth,
@@ -105,7 +107,7 @@ index 9d6b0f44dc..fa3de0a39d 100644
      .pipe(
        Effect.flatMap((response) =>
 diff --git a/packages/tui/src/feature-plugins/sidebar/context.tsx b/packages/tui/src/feature-plugins/sidebar/context.tsx
-index 519ba691fa..29288057f1 100644
+index b91d98c..f4ce774 100644
 --- a/packages/tui/src/feature-plugins/sidebar/context.tsx
 +++ b/packages/tui/src/feature-plugins/sidebar/context.tsx
 @@ -1,6 +1,6 @@
@@ -144,7 +146,7 @@ index 519ba691fa..29288057f1 100644
    const msg = createMemo(() => props.context.data.session.message.list(props.sessionID))
    const session = createMemo(() => props.context.data.session.get(props.sessionID))
    const models = createMemo(() => props.context.data.location.model.list(session()?.location))
-@@ -66,27 +84,80 @@ export function SidebarContext(props: { context: Plugin.Context; sessionID: stri
+@@ -71,35 +89,88 @@ export function SidebarContext(props: { context: Plugin.Context; sessionID: stri
      contextUsage(msg(), props.context.data.location.model.list(session()?.location), session()?.revert?.messageID),
    )
  
@@ -203,14 +205,18 @@ index 519ba691fa..29288057f1 100644
 -              <Show when={value().percent !== undefined}>
 -                <text fg={theme.text.muted}>{value().percent}% used</text>
 -              </Show>
+-              <Show when={value().cacheHitPercent !== undefined}>
+-                <text fg={theme.text.muted}>
+-                  {value().coldStart ? "cold start · 0% cached" : `${value().cacheHitPercent}% cached`}
+-                </text>
+-              </Show>
 -            </>
 -          )}
 -        </Show>
 -        <Show when={cost() > 0}>
 -          <text fg={theme.text.muted}>{money.format(cost())} spent</text>
--        </Show>
--      </box>
--    </Show>
+-          <Show when={subagentCost() > 0}>
+-            <text fg={theme.text.muted}>{money.format(subagentCost())} subagents</text>
 +    <>
 +      <Show when={state() || cost() > 0}>
 +        <box>
@@ -224,12 +230,23 @@ index 519ba691fa..29288057f1 100644
 +                <Show when={value().percent !== undefined}>
 +                  <text fg={theme.text.muted}>{value().percent}% used</text>
 +                </Show>
++                <Show when={value().cacheHitPercent !== undefined}>
++                  <text fg={theme.text.muted}>
++                    {value().coldStart ? "cold start · 0% cached" : `${value().cacheHitPercent}% cached`}
++                  </text>
++                </Show>
 +              </>
 +            )}
 +          </Show>
 +          <Show when={cost() > 0}>
 +            <text fg={theme.text.muted}>{money.format(cost())} spent</text>
-+          </Show>
++            <Show when={subagentCost() > 0}>
++              <text fg={theme.text.muted}>{money.format(subagentCost())} subagents</text>
++            </Show>
+           </Show>
+-        </Show>
+-      </box>
+-    </Show>
 +        </box>
 +      </Show>
 +      <Show when={meters()}>

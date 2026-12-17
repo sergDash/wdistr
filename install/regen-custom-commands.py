@@ -525,26 +525,32 @@ def main() -> None:
         deliver(FILES / "ip-routing.service", "/etc/systemd/system/ip-routing.service"),
         deliver(FILES / "90-ip-routing-restart", "/etc/NetworkManager/dispatcher.d/90-ip-routing-restart", "755"),
         "systemctl enable port-routing.service ip-routing.service",
-        # opencode собственной сборки: рецепт и патчи — в ~/bin первого
-        # пользователя (паттерн с машины разработки). Сборка на первом
-        # запуске отключена (решение 2026-10-13) — opencode приходит
-        # бинарником из ISO, обновления вручную: opencode.fish <версия>.
+        # opencode собственной сборки: рецепт, патчи и скрипт обновления
+        # пикового тарифа — в ~/bin первого пользователя (паттерн с машины
+        # разработки). Сборка на первом запуске отключена (решение
+        # 2026-10-13) — opencode приходит бинарником из ISO, обновления
+        # вручную: opencode.fish <версия>.
         # С 2026-12-04 поставляется только OpenCode 2: обёртки нет, как и
         # у прежней v1, — приложение работает со стандартными путями
         # (~/.config/opencode, ~/.local/share/opencode и т. д.), поэтому
         # разделять базу, состояние и конфиг больше не нужно.
+        # С 2026-12-18 (v2.6.3) патчей семь и добавлен opencode-peaks.ts:
+        # рецепт гоняет его перед bun install, чтобы обновить таблицу
+        # пиковых окон тарифа из каталога Go (без сети/ключа он ничего
+        # не меняет и оставляет значения из патча 5).
         # Переменная U живёт только внутри одной команды: каждая строка
         # custom_commands исполняется отдельным shell
         "U=$(getent passwd | awk -F: '$3>=1000 && $3<65534 {print $1; exit}') && "
         "test -n \"$U\" && " + " && ".join(
             [
                 deliver(FILES / "opencode/opencode.fish", "/home/$U/bin/opencode.fish", "755"),
+                deliver(FILES / "opencode/opencode-peaks.ts", "/home/$U/bin/opencode-peaks.ts", "755"),
                 # патчи — по одной строке на файл: регенератор собирает
                 # шаг циклом, имена фиксированы
                 " && ".join(
                     [
                         deliver(FILES / f"opencode/opencode-{n}.patch", f"/home/$U/bin/opencode-{n}.patch")
-                        for n in (1, 2, 3, 4)
+                        for n in (1, 2, 3, 4, 5, 6, 7)
                     ]
                 ),
                 "chown -R $U:$U /home/$U/bin",

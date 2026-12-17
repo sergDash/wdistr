@@ -1,6 +1,6 @@
-From 96c3c2f8b4c0464e2354eec25d06739513108123 Mon Sep 17 00:00:00 2001
+From 4c7d5d2f4492d73da65468d45dad714db89b4f66 Mon Sep 17 00:00:00 2001
 From: user <user@example.com>
-Date: Wed, 18 Nov 2026 20:37:55 +0300
+Date: Fri, 18 Dec 2026 01:12:26 +0300
 Subject: [PATCH] chore(tui): poll Go usage every 15 minutes
 
 ---
@@ -8,10 +8,10 @@ Subject: [PATCH] chore(tui): poll Go usage every 15 minutes
  1 file changed, 4 insertions(+), 4 deletions(-)
 
 diff --git a/packages/tui/src/feature-plugins/sidebar/context.tsx b/packages/tui/src/feature-plugins/sidebar/context.tsx
-index 4c67779424..7a45445390 100644
+index d195c33..8a8d46e 100644
 --- a/packages/tui/src/feature-plugins/sidebar/context.tsx
 +++ b/packages/tui/src/feature-plugins/sidebar/context.tsx
-@@ -170,15 +170,15 @@ export function SidebarContext(props: { context: Plugin.Context; sessionID: stri
+@@ -175,15 +175,15 @@ export function SidebarContext(props: { context: Plugin.Context; sessionID: stri
        setLimits(response.data ?? undefined)
      }
      const refresh = (force: boolean) => {

@@ -1,12 +1,16 @@
 #!/usr/bin/fish
 # Сборка OpenCode из тега и установка единственной версией.
 #
-# Версия обязательна: opencode.fish 2.4.4
-# Патчи накладываются из ~/bin/opencode-*.patch после очистки рабочей копии.
+# Версия обязательна: opencode.fish 2.6.3
+# Патчи из ~/bin/opencode-*.patch написаны под v2.6.3 и накладываются после очистки
+# рабочей копии. Опыт 2026-12-12: на теге 2.4.4 первые четыре ложатся, а пятый падает
+# на packages/tui/src/context/data.tsx:24 — там ещё нет transcriptMedia(), вокруг
+# которого строится контекст патча. При смене тега проверять, что git apply проходит
+# для всех файлов, а не только для usage-limits.ts.
 #
-# Сборка идёт в отдельной рабочей копии ~/src/opencode-v2, чтобы не трогать
-# источники в ~/src/opencode. Готовый бинарник кладётся в ~/bin/opencode-<версия>,
-# а симлинк ~/bin/opencode указывает на него. Обёртки нет: приложение работает
+# Сборка идёт в ~/src/opencode: перед каждым тегом каталог сбрасывается через
+# switch -f и clean -fd, поэтому постоянных правок в нём нет. Готовый бинарник
+# кладётся в ~/bin/opencode-<версия>, а симлинк ~/bin/opencode указывает на него. Обёртки нет: приложение работает
 # со стандартными путями (~/.config/opencode, ~/.local/share/opencode,
 # ~/.local/state/opencode, ~/.cache/opencode).
 #
@@ -17,7 +21,7 @@ set VER $argv[1]
 
 if test -z "$VER"; or string match -q -- '-*' $VER
     echo "Укажите версию первым аргументом: opencode.fish <версия>" >&2
-    echo "Например: opencode.fish 2.4.4" >&2
+    echo "Например: opencode.fish 2.5.1" >&2
     exit 1
 end
 
@@ -26,16 +30,23 @@ function fail
     exit 1
 end
 
-set SRC ~/src/opencode-v2
+set SRC ~/src/opencode
 
-# В связанной рабочей копии .git — файл, поэтому проверяем существование, а не каталог.
+# Каталог сборки — обычный клон, а не связанная рабочая копия: объектов и
+# настроек достаточно в нём самом.
 if not test -e $SRC/.git
-    if test -d ~/src/opencode/.git
-        git -C ~/src/opencode fetch origin tag v$VER; or fail
-        git -C ~/src/opencode worktree add $SRC v$VER; or fail
-    else
-        git clone https://github.com/sst/opencode.git $SRC; or fail
-    end
+    git clone https://github.com/sst/opencode.git $SRC; or fail
+end
+
+# Опыт 2026-12-05: каталог с исходниками уехал в корзину, а рабочая копия
+# ~/src/opencode-v2 осталась со ссылкой в пустоту. Файл .git при этом на месте,
+# поэтому проверка на существование его пропускала, и скрипт падал на git fetch
+# с кодом 128 и невнятным «gitfile does not point to a valid repository».
+# Проверяем, что git действительно открывает каталог, и говорим об этом прямо.
+if not git -C $SRC rev-parse --git-dir >/dev/null 2>&1
+    echo "Репозиторий $SRC непригоден: git не открывает его служебный каталог." >&2
+    echo "Удалите каталог и запустите снова — он будет склонирован заново." >&2
+    exit 1
 end
 
 cd $SRC; or fail
@@ -51,7 +62,21 @@ for patch in ~/bin/opencode-*.patch
     git apply $patch; or fail
 end
 
+# Окна пикового тарифа в патче — последние известные; models.dev отдаёт Go-модели без
+# множителей, а эндпоинт лимитов — только метры, так что в рантайме их взять неоткуда.
+# Здесь сборка перезаписывает таблицу свежими значениями из каталога Go. Если спросить
+# каталог не удалось (нет сети или ключа), остаются значения, которые нёс патч.
+bun ~/bin/opencode-peaks.ts --write $SRC; or fail
+
 bun install --frozen-lockfile; or fail
+
+# v2.6.3 встраивает в CLI Rune Web bundle из packages/desktop/target/web: без него
+# бинарник собирается только с --skip-web-ui и не отдаёт web-UI (мобильный браузер).
+# Сборка bundle требует pwsh (AUR powershell-bin), rustup с целью wasm32 и
+# wasm-bindgen ровно версии из Cargo.lock (сейчас 0.2.129).
+cd packages/desktop; or fail
+OPENCODE_VERSION=$VER pwsh scripts/web.ps1 -NoServe; or fail
+cd $SRC; or fail
 
 # v2 собирает CLI из packages/cli, а не из packages/opencode.
 # --single собирает только хост-платформу и проверяет бинарник.
