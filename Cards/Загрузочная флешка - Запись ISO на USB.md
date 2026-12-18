@@ -148,23 +148,35 @@ sudo umount /mnt/keys
 раздел в `/opt` (в live это пустой каталог; `/mnt` не годится — его
 занимает `setup`) до запуска консоли, а штатный
 `/root/.automated_script.sh` (его зовёт `.zlogin` при автовходе root)
-копирует и запускает `/opt/apply.sh`, который раскладывает дерево
-`/opt/personal` в `/root`. Дистрибутив и публичный ISO не меняются,
-личных данных в образе нет.
+копирует и запускает `/opt/apply.sh`, который подключает дерево
+`/opt/personal` в `/root` ССЫЛКАМИ (не копией): overlay живой среды
+имеет `cow_spacesize` 256M (значение по умолчанию в archiso) — копия
+~700 МБ переполняет его с «No space left on device», а ссылки места
+почти не занимают и opencode работает прямо с флешки. Весь `/root`
+подменить нельзя: там лежат живые `AGENTS.md`, `.automated_script.sh`,
+`.zlogin` и каталог `wdistr` с конфигом установки. Дистрибутив и
+публичный ISO не меняются, личных данных в образе нет.
 
 ```fish
 sudo mount /dev/sdd3 /mnt/keys
 sudo sh -c 'cat > /mnt/keys/apply.sh <<"EOF"
 #!/bin/sh
-# Персональное окружение: дерево /opt/personal повторяет /root
-# (папки opencode и прочее личное). Копируется в tmpfs живой среды.
+# Персональное окружение с WDISTR_KEYS (смонтирован в /opt):
+# каталоги подключаются в /root ссылками, без копирования (overlay
+# живой среды имеет cowspace 256M — копия ~700M его переполняет).
 SRC=/opt/personal
-if [ -d "$SRC" ]; then
-    echo "wdistr: загружаю персональное окружение с WDISTR_KEYS..."
-    cp -a "$SRC/." /root/
-    rm -f /root/.config/opencode/service.json /root/.local/state/opencode/service.json
-    echo "wdistr: персональное окружение загружено"
-fi
+[ -d "$SRC" ] || exit 0
+for p in "$SRC"/* "$SRC"/.[!.]*; do
+    [ -e "$p" ] || continue
+    name=${p##*/}
+    if [ -e "/root/$name" ]; then
+        echo "wdistr: /root/$name уже есть, персональный $name пропущен"
+        continue
+    fi
+    ln -s "$p" "/root/$name"
+done
+rm -f /root/.config/opencode/service.json /root/.local/state/opencode/service.json
+echo "wdistr: персональное окружение подключено с WDISTR_KEYS"
 EOF'
 sudo chmod 755 /mnt/keys/apply.sh
 sudo umount /mnt/keys
@@ -185,16 +197,18 @@ sudo umount /mnt/efi
 лежит внутри ISO9660 и не редактируется — там только ручной путь
 ниже. `dd` нового ISO затирает и EFI-раздел, и `WDISTR_KEYS` — после
 каждой перезаписи флешки разметку, `apply.sh` и правку записи
-загрузчика повторять. Дерево около 700 МБ: копирование в tmpfs при
-загрузке занимает несколько секунд (на время копирования скрипт
-печатает строку «загружаю…»).
+загрузчика повторять. Дерево около 700 МБ на флешке места не
+занимает в tmpfs (ссылки), opencode пишет WAL/состояние прямо на
+ext4 раздела.
 
 Вручную (BIOS, старый образ или если автоподхват не сработал) — в
 живой среде root, перед запуском `opencode`:
 
 ```sh
 mount /dev/disk/by-label/WDISTR_KEYS /mnt
-cp -a /mnt/personal/. /root/
+ln -s /mnt/personal/.config /root/.config
+ln -s /mnt/personal/.local /root/.local
+ln -s /mnt/personal/.cache /root/.cache
 opencode
 ```
 
@@ -205,6 +219,11 @@ opencode
 - в дереве нет `service.json` (config и state): это привязка к
   адресу/порту живого сервиса рабочей машины, в живой среде он
   помешал бы запуску;
+- overlay живой среды (tmpfs cowspace) по умолчанию 256 МБ
+  (`cow_spacesize` в archiso hook) — персональное окружение копией в
+  `/root` не помещается; потому симлинки. Если когда-нибудь
+  понадобится писать в tmpfs больше, параметр `cow_spacesize=2G`
+  можно добавить в ту же строку `options` загрузчика;
 - всё содержимое окружения — открытым текстом на флешке (ключи,
   история сессий, логи и выводы команд): флешка личная; потерялась —
   отозвать ключ;
