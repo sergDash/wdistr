@@ -225,8 +225,11 @@
   загрузки в снимок из GRUB в `packages[]` — `grub-btrfs` и
   `inotify-tools`, демон `grub-btrfsd` включён с `--timeshift-auto`
   (drop-in в custom_commands). `/home` — отдельный `@home`: при загрузке
-  снимка система старая, а `/home` текущий; `/boot` — отдельный vfat,
-  в снимки не входит (риск несовпадения ядра и модулей). Детали —
+  снимка система старая, а `/home` текущий. С 2026-12-19 `/boot`
+  перенесён внутрь `@` (ядро и initramfs в снимках, grub-btrfs грузит
+  свой набор), ESP монтируется в `/efi` только под EFI-бинарники;
+  разметка в setup/setup-continue и archinstall-config, миграция —
+  `Cards/Разметка - Перенос boot в btrfs.md`. Детали —
   `Cards/Расписание - Конфликт таймеров обновлений и Timeshift.md`,
   `Cards/Timeshift - Загрузка в снапшот через GRUB.md`.
 - Менеджер AppImage отменён (решение 2026-10-18): AppImage-пакетов

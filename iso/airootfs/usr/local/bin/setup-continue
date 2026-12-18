@@ -168,22 +168,25 @@ if regions and not alive:
 pathlib.Path(config_path).write_text(json.dumps(config, indent=4))
 PYEOF
 
-# Монтируем целевую в /mnt: сабволюмы @, @home и загрузочный раздел.
+# Монтируем целевую в /mnt: сабволюмы @, @home и ESP.
 # archinstall в pre_mounted-режиме увидит смонтированное дерево и
-# построит по нему fstab. Каталоги home и boot в свежем сабволюме @
-# пусты — mount отказал бы без точек монтирования (ошибка 2026-10-14).
+# построит по нему fstab. Каталоги home, boot и efi в свежем сабволюме
+# @ пусты — mount отказал бы без точек монтирования (ошибка 2026-10-14).
+# /boot — обычный каталог внутри @ (снимки Timeshift захватывают ядро и
+# initramfs, и grub-btrfs грузит соответствующий снимку набор); ESP
+# монтируется в /efi только под EFI-бинарники GRUB (решение 2026-12-19).
 umount -R /mnt 2>/dev/null
 mount -o subvol=/@ "$ROOT_PART" /mnt || {
     echo "ОШИБКА: сабволюм @ не смонтировался." >&2
     exit 1
 }
-mkdir -p /mnt/home /mnt/boot
+mkdir -p /mnt/home /mnt/boot /mnt/efi
 mount -o subvol=/@home "$ROOT_PART" /mnt/home || {
     echo "ОШИБКА: сабволюм @home не смонтировался." >&2
     exit 1
 }
-mount "$BOOT_PART" /mnt/boot || {
-    echo "ОШИБКА: загрузочный раздел не смонтирован в /mnt/boot." >&2
+mount "$BOOT_PART" /mnt/efi || {
+    echo "ОШИБКА: загрузочный раздел не смонтирован в /mnt/efi." >&2
     exit 1
 }
 
@@ -318,7 +321,7 @@ else
     echo "ВНИМАНИЕ: не доехало файлов: $FAIL — сообщения выше." >&2
 fi
 
-umount /mnt/home /mnt/boot /mnt
+umount /mnt/home /mnt/efi /mnt
 echo
 echo "Установка завершена (код archinstall: $ARCH_RC). Перезагрузитесь"
 echo "и уберите установочный носитель. Вход: $1 / ваш пароль."

@@ -139,7 +139,7 @@
                         ],
                         "fs_type": "fat32",
                         "mount_options": [],
-                        "mountpoint": "/boot",
+                        "mountpoint": "/efi",
                         "obj_id": "ab08b160-a318-4682-9522-5906e358d7c2",
                         "size": {
                             "sector_size": {
