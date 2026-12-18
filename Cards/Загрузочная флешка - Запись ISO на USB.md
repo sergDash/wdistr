@@ -105,7 +105,68 @@ sudo umount /mnt/keys
 Если метка сразу не появилась в `/dev/disk/by-label` — перечитать
 таблицу разделов (`sudo partprobe /dev/sdX`) или переткнуть флешку.
 
-В живой среде (root, `sudo` не нужен) перед запуском `opencode`:
+### Автоподхват в живой среде (UEFI, без правок ISO)
+
+Сама живая среда с разделом `WDISTR_KEYS` ничего не делает. Чтобы
+конфиг и ключи подхватывались сами, правится ТОЛЬКО личная флешка:
+на разделе рядом с конфигом кладётся скрипт `apply.sh`, а в
+загрузочную запись systemd-boot на EFI-разделе флешки
+(`ARCHISO_EFI`, vfat, `loader/entries/01-archiso-linux.conf`) в
+строку `options` дописываются два параметра ядра:
+
+    systemd.mount-extra=LABEL=WDISTR_KEYS:/opt:ext4 script=/opt/apply.sh
+
+`systemd.mount-extra=` (systemd 254+, в живой среде 262) монтирует
+раздел в `/opt` (в live это пустой каталог; `/mnt` не годится — его
+занимает `setup`) до запуска консоли, а штатный
+`/root/.automated_script.sh` (его зовёт `.zlogin` при автовходе root)
+копирует и запускает `/opt/apply.sh`. Дистрибутив и публичный ISO не
+меняются, личных данных в образе нет.
+
+Скрипт на разделе (записать один раз после форматирования):
+
+```fish
+sudo mkdir -p /mnt/keys
+sudo mount /dev/sdd3 /mnt/keys
+sudo sh -c 'cat > /mnt/keys/apply.sh <<"EOF"
+#!/bin/sh
+# Личный скрипт живой среды (лежит на WDISTR_KEYS, монтируется в /opt).
+SRC=/opt
+mkdir -p /root/.config/opencode /root/.local/share/opencode
+if [ -f "$SRC/opencode.jsonc" ]; then
+    install -m 600 "$SRC/opencode.jsonc" /root/.config/opencode/opencode.jsonc
+fi
+if [ -f "$SRC/nano-gpt.key" ]; then
+    install -m 600 "$SRC/nano-gpt.key" /root/.config/opencode/nano-gpt.key
+fi
+if [ -f "$SRC/auth.json" ]; then
+    install -m 600 "$SRC/auth.json" /root/.local/share/opencode/auth.json
+fi
+echo "wdistr: конфиг opencode загружен с WDISTR_KEYS"
+EOF'
+sudo chmod 755 /mnt/keys/apply.sh
+sudo umount /mnt/keys
+
+sudo mkdir -p /mnt/efi
+sudo mount /dev/sdd2 /mnt/efi
+sudo cp /mnt/efi/loader/entries/01-archiso-linux.conf /mnt/efi/loader/entries/01-archiso-linux.conf.bak
+sudo sh -c 'F=/mnt/efi/loader/entries/01-archiso-linux.conf; grep -q "systemd.mount-extra=LABEL=WDISTR_KEYS" "$F" || sed -i "s#^options .*#& systemd.mount-extra=LABEL=WDISTR_KEYS:/opt:ext4 script=/opt/apply.sh#" "$F"'
+cat /mnt/efi/loader/entries/01-archiso-linux.conf
+sudo umount /mnt/efi
+```
+
+Должна получиться строка `options` с тремя параметрами:
+`archisobasedir=arch archisosearchuuid=... systemd.mount-extra=... script=...`.
+
+Оговорки: автоподхват работает при загрузке в UEFI (systemd-boot
+читает запись с vfat-раздела EFI). При BIOS-загрузке syslinux-конфиг
+лежит внутри ISO9660 и не редактируется — там только ручной путь
+ниже. `dd` нового ISO затирает и EFI-раздел, и `WDISTR_KEYS` — после
+каждой перезаписи флешки разметку, `apply.sh` и правку записи
+загрузчика повторять.
+
+Вручную (BIOS, старый образ или если автоподхват не сработал) — в
+живой среде root, перед запуском `opencode`:
 
 ```sh
 mkdir -p /root/.config/opencode /root/.local/share/opencode
