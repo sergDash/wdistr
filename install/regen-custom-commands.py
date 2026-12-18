@@ -498,6 +498,13 @@ def main() -> None:
         deliver(FILES / "timeshift-schedule.service", "/etc/systemd/system/wdistr-timeshift-schedule.service"),
         deliver(FILES / "timeshift-schedule.timer", "/etc/systemd/system/wdistr-timeshift-schedule.timer"),
         "systemctl enable wdistr-timeshift-schedule.timer",
+        # grub-btrfs: пункты снимков Timeshift в меню GRUB (решение
+        # 2026-12-19). Демон следит за созданием/удалением снимков и
+        # перегенерирует grub.cfg; --timeshift-auto нужен, потому что
+        # Timeshift >= 22.06 монтирует снапшоты в /run/timeshift/$PID.
+        # inotify-tools — зависимость демона (пакет в packages[]).
+        deliver(FILES / "grub-btrfsd-override.conf", "/etc/systemd/system/grub-btrfsd.service.d/override.conf"),
+        "systemctl enable grub-btrfsd.service",
         # syncthing: ПОЛЬЗОВАТЕЛЬСКИЙ сервис включаем заранее — при первом
         # входе в десктоп user-менеджер поднимет синхронизацию без ручных
         # действий. systemctl --user из chroot недоступен (user-шины ещё
