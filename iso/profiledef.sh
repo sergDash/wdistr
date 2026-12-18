@@ -2,7 +2,7 @@
 # shellcheck disable=SC2034
 
 iso_name="wdistr"
-iso_label="WDISTR_$(date --date="@${SOURCE_DATE_EPOCH:-$(date +%s)}" +%Y%m)"
+iso_label="WDISTR_$(date --date="@${SOURCE_DATE_EPOCH:-$(date +%s)}" +%Y%m%d)"
 iso_publisher="wdistr"
 iso_application="wdistr Live/Install DVD"
 iso_version="$(date --date="@${SOURCE_DATE_EPOCH:-$(date +%s)}" +%Y.%m.%d)"
