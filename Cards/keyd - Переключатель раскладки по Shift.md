@@ -164,7 +164,7 @@ Super+Space — ~19–25 мс (включая паузы на срабатыва
   в git и в `iso/airootfs/usr/local/bin/keyd-toggle-layout` (в лайве
   работает keyd; file_permissions в `iso/profiledef.sh` — 755).
 - `install/regen-custom-commands.py`: доставка бинарника в
-  `/usr/local/bin/keyd-toggle-layout` (base64; 104 команды).
+  `/usr/local/bin/keyd-toggle-layout` (base64; 105 команд).
 - `iso/check-iso.sh`, проверка 59: в образе и в доставке ELF-бинарник
   (не скрипт), xorg-конфиг 99-wdistr-keyboard.conf в доставку не
   вернулся.
