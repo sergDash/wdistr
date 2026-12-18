@@ -443,6 +443,15 @@ def main() -> None:
         deliver(FILES / "flatpak-update.service", "/etc/systemd/system/wdistr-flatpak-update.service"),
         deliver(FILES / "flatpak-update.timer", "/etc/systemd/system/wdistr-flatpak-update.timer"),
         "systemctl enable wdistr-flatpak-update.timer",
+        # Ручной запуск обновлений одной командой (решение 2026-12-18):
+        # таймеры для обычных пользователей остаются (кто не обновляется
+        # месяцами — получает многомесячный лаг и ломается), а кто хочет
+        # сам выбирать время — выключает таймеры и раз в неделю зовёт
+        # `sudo wdistr-update start`; без аргументов команда показывает
+        # последние запуски по логам. Запускает те же юниты, поэтому
+        # очередь flock и повтор при сбое (OnFailure) сохраняются.
+        # Карточка — «Расписание - Ручной запуск обновлений».
+        deliver(FILES / "update.sh", "/usr/local/bin/wdistr-update", "755"),
         # Обновления *craft-приложений: версии держит система (pacman/yay),
         # приложения не предлагают свои — файл-состояние craft-update
         # (решение 2026-11-08). Формат штатный (versions.json лаунчера

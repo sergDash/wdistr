@@ -1116,6 +1116,33 @@ else:
          f'рецепт: web.ps1 = {b"scripts/web.ps1" in recipe}, '
          f'opencode-peaks.ts = {b"opencode-peaks.ts" in recipe}')
 
+# 61. Ручной запуск обновлений одной командой (решение 2026-12-18):
+# обёртка wdistr-update доставляется в /usr/local/bin с 755; без
+# аргументов показывает последние запуски по логам, `start` запускает
+# юниты цепочкой (timeshift-check → система → AUR → flatpak) — очередь
+# flock и повтор при сбое (OnFailure) остаются прежними. Таймеры в
+# дистрибутиве остаются; отключение — по желанию, в карточке.
+upd_cmds = [c for c in cmds if '/usr/local/bin/wdistr-update' in c]
+upd_script = ''
+upd_mode = False
+if upd_cmds:
+    upd_mode = 'chmod 755 /usr/local/bin/wdistr-update' in upd_cmds[0]
+    for m in re.finditer(r"echo '([A-Za-z0-9+/=]+)'", upd_cmds[0]):
+        decoded = base64.b64decode(m.group(1)).decode('utf-8', 'replace')
+        if 'last_run' in decoded:
+            upd_script = decoded
+            break
+upd_units = ['wdistr-timeshift-check.service', 'wdistr-sys-update.service',
+             'wdistr-aur-update.service', 'wdistr-flatpak-update.service']
+upd_missing = [u for u in upd_units if u not in upd_script]
+if (len(upd_cmds) == 1 and upd_mode and upd_script
+        and not upd_missing and 'systemctl start' in upd_script):
+    ok('обновления: wdistr-update доставлен (755) — показ последних запусков, start зовёт юниты цепочкой')
+else:
+    fail(f'обновления: команд wdistr-update {len(upd_cmds)}, 755 = {upd_mode}, '
+         f'скрипт найден = {bool(upd_script)}, '
+         f'нет юнитов: {upd_missing or "—"}')
+
 print()
 print(f'  инфо:   custom_commands — {len(cmds)} команд')
 print(f'Итог: провалов — {fails}')

@@ -1,6 +1,7 @@
 #!/bin/sh
 # Автообновление AUR-пакетов (wdistr). Обновляется ТОЛЬКО AUR (yay -Sua):
-# сама система обновляется вручную — отношение «на самотек» (AGENTS.md).
+# система и flatpak обновляются своими таймерами (wdistr-sys-update,
+# wdistr-flatpak-update), а не этим скриптом.
 # Запускается таймером wdistr-aur-update.timer, лог — install-log/aur-update.log.
 set -u
 
