@@ -55,6 +55,25 @@ sudo dd if=/путь/к/образ.iso of=$DISK bs=4M status=progress conv=fsync
 образ (гибридный ISO) сам создаёт свою разметку, содержимое флешки
 затирается целиком.
 
+Перед `dd` обязательно сохранить `WDISTR_KEYS`, если на нём есть данные
+(особенно изменения, сделанные в живой среде): раздел и файлы исчезнут.
+Дерево персонального окружения дальше пересобирается с рабочей машины
+(шаг 3 ниже), но старый раздел — страховка:
+
+```fish
+sudo rm -rf /tmp/opencode/wdistr-keys-backup
+sudo mkdir -p /mnt/keys /tmp/opencode/wdistr-keys-backup
+sudo mount /dev/disk/by-label/WDISTR_KEYS /mnt/keys
+sudo cp -a /mnt/keys/. /tmp/opencode/wdistr-keys-backup/
+sudo umount /mnt/keys
+sudo du -sh /tmp/opencode/wdistr-keys-backup   # в 2026-12-19 было 692M
+```
+
+После `dd` перед `sfdisk`/`mkfs` дождаться, пока udev перечитает
+разметку: `sudo partprobe $DISK` и `sudo udevadm settle`; после `mkfs`
+— `sudo udevadm settle` и проверить, что появилась
+`/dev/disk/by-label/WDISTR_KEYS`.
+
 - `status=progress` — показывает скорость и процент (иначе молчит);
 - `bs=4M` — блок записи, ускоряет;
 - `conv=fsync` — **дописывает всё содержимое на диск до выхода
@@ -125,11 +144,16 @@ ISO дистрибутива лежит в `iso/out/` репозитория wdi
 
 ```fish
 # 1. Раздел в свободном месте после образа (проверить размер до mkfs!)
-echo ',+,L' | sudo sfdisk -a /dev/sdX
-lsblk -f /dev/sdX
+#    $DISK — целый диск по by-id из раздела «Имена устройств»
+echo ',+,L' | sudo sfdisk -a $DISK
+sudo partprobe $DISK
+sudo udevadm settle
+lsblk -f $DISK
 
 # 2. Формат и метка
-sudo mkfs.ext4 -L WDISTR_KEYS -m 0 /dev/sdX3
+sudo mkfs.ext4 -L WDISTR_KEYS -m 0 {$DISK}3
+sudo udevadm settle
+ls -l /dev/disk/by-label/WDISTR_KEYS
 
 # 3. Дерево персонального окружения (снимок БД — через sqlite backup:
 #    cp живой базы может поймать несогласованное состояние WAL)
@@ -144,10 +168,10 @@ cp -a ~/.local/state/opencode /tmp/opencode/personal-env/.local/state/
 rm -rf /tmp/opencode/personal-env/.local/state/opencode/service.json /tmp/opencode/personal-env/.local/state/opencode/pty /tmp/opencode/personal-env/.local/state/opencode/locks
 cp -a ~/.cache/opencode /tmp/opencode/personal-env/.cache/
 
-# 4. Скопировать дерево на флешку (старые плоские файлы убрать)
+# 4. Скопировать дерево на флешку (метка, не буква диска; после mkfs
+#    раздел пустой — старые плоские файлы удалять нечего)
 sudo mkdir -p /mnt/keys
-sudo mount /dev/sdd3 /mnt/keys
-sudo rm -rf /mnt/keys/personal /mnt/keys/opencode.jsonc /mnt/keys/nano-gpt.key /mnt/keys/auth.json
+sudo mount /dev/disk/by-label/WDISTR_KEYS /mnt/keys
 sudo mkdir -p /mnt/keys/personal
 sudo cp -a /tmp/opencode/personal-env/. /mnt/keys/personal/
 sudo chown -R root:root /mnt/keys/personal
@@ -155,7 +179,7 @@ sudo umount /mnt/keys
 ```
 
 Если метка сразу не появилась в `/dev/disk/by-label` — перечитать
-таблицу разделов (`sudo partprobe /dev/sdX`) или переткнуть флешку.
+таблицу разделов (`sudo partprobe $DISK`) или переткнуть флешку.
 
 ### Автоподхват в живой среде (UEFI, без правок ISO)
 
@@ -182,7 +206,7 @@ sudo umount /mnt/keys
 публичный ISO не меняются, личных данных в образе нет.
 
 ```fish
-sudo mount /dev/sdd3 /mnt/keys
+sudo mount /dev/disk/by-label/WDISTR_KEYS /mnt/keys
 sudo sh -c 'cat > /mnt/keys/apply.sh <<"EOF"
 #!/bin/sh
 # Персональное окружение с WDISTR_KEYS (смонтирован в /opt):
@@ -206,7 +230,7 @@ sudo chmod 755 /mnt/keys/apply.sh
 sudo umount /mnt/keys
 
 sudo mkdir -p /mnt/efi
-sudo mount /dev/sdd2 /mnt/efi
+sudo mount /dev/disk/by-label/ARCHISO_EFI /mnt/efi
 sudo cp /mnt/efi/loader/entries/01-archiso-linux.conf /mnt/efi/loader/entries/01-archiso-linux.conf.bak
 sudo sh -c 'F=/mnt/efi/loader/entries/01-archiso-linux.conf; grep -q "systemd.mount-extra=LABEL=WDISTR_KEYS" "$F" || sed -i "s#^options .*#& systemd.mount-extra=LABEL=WDISTR_KEYS:/opt:ext4 script=/opt/apply.sh#" "$F"'
 cat /mnt/efi/loader/entries/01-archiso-linux.conf
@@ -257,3 +281,18 @@ opencode
   файлом на раздел данных, личные файлы рядом и переживают
   обновление образа), но это другой загрузчик и другая схема, чем
   наша инструкция с `dd`.
+
+## Проверка загрузкой (UEFI)
+
+После перезаписи флешки один раз загрузиться с неё (UEFI-меню
+загрузки, Kingston DataTraveler) и проверить:
+
+- живая среда стартует, `cat /proc/cmdline` содержит
+  `systemd.mount-extra=LABEL=WDISTR_KEYS:/opt:ext4 script=/opt/apply.sh`;
+- `ls -l /root/.config/opencode` — симлинк на
+  `/opt/personal/.config/opencode` (и так же `.local`, `.cache`);
+- `opencode` запускается с личным конфигом и сессиями, модель отвечает.
+
+После успешной проверки старый бэкап `/tmp/opencode/wdistr-keys-backup`
+больше не нужен (tmpfs очистится при перезагрузке сам); свежее дерево
+`/tmp/opencode/personal-env` тоже можно не хранить.
