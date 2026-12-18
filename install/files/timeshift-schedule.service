@@ -1,0 +1,11 @@
+[Unit]
+Description=wdistr: плановые снимки Timeshift (daily/weekly)
+# Ежечасная проверка расписания Timeshift идёт в общей flock-очереди с
+# обновлениями: снапшот не попадёт в середину pacman -Syu (опыт
+# 2026-10-11). Само расписание задаётся в timeshift-gtk и читается
+# timeshift --check из timeshift.json. Сервис отдельный от
+# wdistr-timeshift-snapshot (гарантированный снимок перед обновлением).
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/flock /run/wdistr.lock /usr/local/bin/wdistr-timeshift-schedule

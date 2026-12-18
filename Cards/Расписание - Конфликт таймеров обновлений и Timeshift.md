@@ -115,15 +115,13 @@ GUI полностью отключает расписание — молча, �
   `/usr`, `/etc`, `/var` (единственное пересечение — `~/.cache/yay`,
   он и так исключён из бэкапа).
 
-## Изменение 2026-12-19: снимок перед обновлением, без ежечасного таймера
+## Изменение 2026-12-19: гарантированный снимок перед обновлением и плановый таймер
 
 Ежечасный `timeshift --check` давал снимок только по расписанию
 Timeshift (daily/weekly), а непосредственно перед `pacman -Syu` снимок
 не гарантировался. Решение пользователя 2026-12-19:
 
-- `wdistr-timeshift-check.timer` (ежечасно) убран; расписание
-  Timeshift больше не используется (cronie по-прежнему не включать).
-- Скрипт и сервис переименованы в `wdistr-timeshift-snapshot`
+- Скрипт и сервис гарантированного снимка — `wdistr-timeshift-snapshot`
   (`install/files/timeshift-snapshot.{sh,service}`), вызывают
   `timeshift --create --scripted --comments "wdistr: перед обновлением"`;
   лог — `~/install-log/timeshift-snapshot.log`.
@@ -133,3 +131,10 @@ Timeshift (daily/weekly), а непосредственно перед `pacman -
 - Сбой снимка (нет `timeshift.json` или открыт `timeshift-gtk` со своим
   AppLock) не останавливает обновление: `rc!=0` пишется в лог, цепочка
   идёт дальше. Пока конфиг не настроен, это ожидаемо.
+- Плановые снимки (daily/weekly для старых версий файлов) остались
+  нужны пользователю: старый ежечасный `--check` возвращён отдельным
+  таймером `wdistr-timeshift-schedule` (файлы
+  `timeshift-schedule.{sh,service,timer}`, лог
+  `~/install-log/timeshift-schedule.log`) под тем же `flock`; `cronie`
+  по-прежнему не включать. Первый `wdistr-timeshift-check.timer` был
+  заменён именно этим именем.

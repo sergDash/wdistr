@@ -489,6 +489,15 @@ def main() -> None:
         # его при сохранении настроек, он инертен)
         deliver(FILES / "timeshift-snapshot.sh", "/usr/local/bin/wdistr-timeshift-snapshot", "755"),
         deliver(FILES / "timeshift-snapshot.service", "/etc/systemd/system/wdistr-timeshift-snapshot.service"),
+        # Плановые снимки Timeshift (daily/weekly из timeshift-gtk):
+        # ежечасный --check под тем же flock, чтобы плановый снапшот не
+        # попал в середину обновления. Отдельный юнит от гарантированного
+        # снимка перед обновлением (решение 2026-12-19); cronie не
+        # включать — его cron-запуск обошёл бы блокировку.
+        deliver(FILES / "timeshift-schedule.sh", "/usr/local/bin/wdistr-timeshift-schedule", "755"),
+        deliver(FILES / "timeshift-schedule.service", "/etc/systemd/system/wdistr-timeshift-schedule.service"),
+        deliver(FILES / "timeshift-schedule.timer", "/etc/systemd/system/wdistr-timeshift-schedule.timer"),
+        "systemctl enable wdistr-timeshift-schedule.timer",
         # syncthing: ПОЛЬЗОВАТЕЛЬСКИЙ сервис включаем заранее — при первом
         # входе в десктоп user-менеджер поднимет синхронизацию без ручных
         # действий. systemctl --user из chroot недоступен (user-шины ещё
