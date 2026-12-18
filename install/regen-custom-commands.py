@@ -479,16 +479,16 @@ def main() -> None:
         # (решение 2026-10-16). enable не нужен: шаблон стартует
         # инстансом по OnFailure, а не по таймеру
         deliver(FILES / "update-retry@.service", "/etc/systemd/system/wdistr-update-retry@.service"),
-        # Проверка расписания Timeshift тем же замком (решение 2026-10-11):
-        # ежечасный --check идёт в общей flock-очереди с автообновлениями,
-        # снапшот не попадает в середину распаковки. cronie остаётся
-        # выключенным — его cron-запуск обошёл бы блокировку; файл
+        # Снимок Timeshift перед обновлением (решение 2026-12-19, заменило
+        # ежечасный wdistr-timeshift-check.timer): сервис запускается
+        # юнитами обновлений через Wants= и wdistr-update start, делает
+        # timeshift --create --scripted независимо от расписания, под тем
+        # же flock. Без настроенного timeshift.json пишет rc!=0 в лог и
+        # не мешает обновлению. cronie остаётся выключенным; файл
         # /etc/cron.d/timeshift-hourly не трогаем (Timeshift пересоздаёт
         # его при сохранении настроек, он инертен)
-        deliver(FILES / "timeshift-check.sh", "/usr/local/bin/wdistr-timeshift-check", "755"),
-        deliver(FILES / "timeshift-check.service", "/etc/systemd/system/wdistr-timeshift-check.service"),
-        deliver(FILES / "timeshift-check.timer", "/etc/systemd/system/wdistr-timeshift-check.timer"),
-        "systemctl enable wdistr-timeshift-check.timer",
+        deliver(FILES / "timeshift-snapshot.sh", "/usr/local/bin/wdistr-timeshift-snapshot", "755"),
+        deliver(FILES / "timeshift-snapshot.service", "/etc/systemd/system/wdistr-timeshift-snapshot.service"),
         # syncthing: ПОЛЬЗОВАТЕЛЬСКИЙ сервис включаем заранее — при первом
         # входе в десктоп user-менеджер поднимет синхронизацию без ручных
         # действий. systemctl --user из chroot недоступен (user-шины ещё

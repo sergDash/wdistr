@@ -1,0 +1,12 @@
+[Unit]
+Description=wdistr: снимок Timeshift перед обновлением
+# Первым в очереди относительно обновлений: снимок фиксирует состояние
+# ДО обновления — эталон для отката (решение 2026-10-13). Запускается
+# юнитами обновлений через Wants= и в цепочке wdistr-update start;
+# Before= ставит его впереди, а flock в ExecStart не даёт снимку
+# попасть в середину распаковки пакетов.
+Before=wdistr-sys-update.service wdistr-aur-update.service wdistr-flatpak-update.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/flock /run/wdistr.lock /usr/local/bin/wdistr-timeshift-snapshot

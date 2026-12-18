@@ -1119,7 +1119,7 @@ else:
 # 61. Пульт обновлений wdistr-update (решение 2026-12-18): обёртка
 # доставляется в /usr/local/bin с 755; без аргументов показывает
 # последние запуски по логам и состояние таймеров, `start` запускает
-# юниты цепочкой (timeshift-check → система → AUR → flatpak), `timers
+# юниты цепочкой (timeshift-snapshot → система → AUR → flatpak), `timers
 # on|off` включает/выключает три таймера. Очередь flock и повтор при
 # сбое (OnFailure) остаются прежними. Таймеры в дистрибутиве остаются;
 # отключение — по желанию, в карточке.
@@ -1133,7 +1133,7 @@ if upd_cmds:
         if 'last_run' in decoded:
             upd_script = decoded
             break
-upd_units = ['wdistr-timeshift-check.service', 'wdistr-sys-update.service',
+upd_units = ['wdistr-timeshift-snapshot.service', 'wdistr-sys-update.service',
              'wdistr-aur-update.service', 'wdistr-flatpak-update.service']
 upd_missing = [u for u in upd_units if u not in upd_script]
 upd_timer_marks = ['systemctl is-enabled', 'systemctl enable --now',

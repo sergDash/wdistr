@@ -3,8 +3,8 @@ Description=wdistr: автообновление AUR-пакетов (yay -Sua)
 # Сначала sys-update: yay оценивает AUR уже после обновления системы.
 # After= действует только при одновременной постановке в очередь
 # (оба таймера срабатывают в одну секунду); реальный мьютекс — flock.
-After=network-online.target wdistr-sys-update.service
-Wants=network-online.target
+After=network-online.target wdistr-sys-update.service wdistr-timeshift-snapshot.service
+Wants=network-online.target wdistr-timeshift-snapshot.service
 # Сбой (обычно — сеть) не ждёт недельного окна: повтор через 4 часа
 OnFailure=wdistr-update-retry@wdistr-aur-update.service
 

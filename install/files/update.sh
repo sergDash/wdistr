@@ -126,7 +126,7 @@ case "${1:-}" in
         # systemctl start блокируется до конца последнего юнита цепочки
         # (Type=oneshot), поэтому после него показаны свежие даты.
         echo "обновления: система → AUR → flatpak; логи — $LOGDIR"
-        systemctl start wdistr-timeshift-check.service \
+        systemctl start wdistr-timeshift-snapshot.service \
             wdistr-sys-update.service \
             wdistr-aur-update.service \
             wdistr-flatpak-update.service
