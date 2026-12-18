@@ -4,7 +4,7 @@ title: Запись ISO на флешку (dd) и sync только по сво�
 summary:
   Запись образа: определить диск по lsblk (размер, модель, TRAN=usb), размонтировать его разделы и писать dd conv=fsync на ЦЕЛОЕ устройство, не на раздел.
   conv=fsync у dd дописывает содержимое до выхода — отдельный sync не обязателен; если нужен, то sync /dev/sdX по конкретному устройству, а не глобальный, который ждёт все записи системы.
-  В свободном месте после образа можно сделать раздел WDISTR_KEYS с личным конфигом и ключом opencode — в живой среде смонтировать и скопировать в /root.
+  В свободном месте после образа можно сделать раздел WDISTR_KEYS с «персональным окружением» (папки opencode: конфиг, база с ключами, состояние, кэш) — в живой среде оно копируется в /root автоматически (UEFI loader-запись) или вручную.
 date: 2026-10-14
 
 ## Определить флешку
@@ -69,21 +69,35 @@ ISO дистрибутива лежит в `iso/out/` репозитория wdi
 правок — убедиться, что ISO собран ПОСЛЕДНИМ (правки в install/
 попадают в образ только при сборке).
 
-## Личный конфиг и ключ opencode на той же флешке
+## Персональное окружение на флешке (раздел WDISTR_KEYS)
 
 В образе зашит весь образ до конца ISO (1,9 ГиБ), дальше на флешке
-остаётся свободное место. Туда можно завести третий раздел с личными
+остаётся свободное место. Туда заводится третий раздел с личными
 файлами — открытый код дистрибутива не меняется, пересборка ISO не
-нужна. Раздел нужен для живой среды: её `/root` — tmpfs, после
-перезагрузки конфиг и ключ исчезают, а в публичный ISO личное класть
+нужна. Раздел нужен живой среде: её `/root` — tmpfs, после
+перезагрузки всё личное пропадает, а в публичный ISO личное класть
 нельзя.
 
-Оговорка: `dd` перезаписывает таблицу разделов из образа — после
-каждой новой записи ISO третий раздел и файлы на нём исчезают, шаг
-повторяется. На этот момент таблица MBR (dos) образа содержит два
-раздела (ISO9660 и EFI vfat); запись в пустой слот MBR не трогает
-загрузочный код и файловую систему ISO, но один раз после процедуры
-стоит загрузиться с флешки и убедиться, что она грузится.
+«Персональное окружение» — это дерево `/mnt/keys/personal/`,
+повторяющее домашний каталог: сейчас там все папки opencode
+(`.config/opencode`, `.local/share/opencode`, `.local/state/opencode`,
+`.cache/opencode`), потом туда можно докладывать другое личное.
+Авторизация отдельно не выковыривается: в opencode v2 учётки лежат
+в базе `.local/share/opencode/opencode.db` (таблица `credential`),
+поэтому база копируется целиком (сессии и история тоже — флешка
+личная). Из дерева исключаются только машинно-зависимые файлы
+живого сервиса: `service.json` в конфиге (адрес/порт/пароль
+рабочей машины) и в состоянии (регистрация запущенного сервиса),
+`opencode.db-wal`/`-shm` (вместо них согласованный снимок базы),
+`state/opencode/pty` и `state/opencode/locks`.
+
+Оговорка про разметку: `dd` перезаписывает таблицу разделов из
+образа — после каждой новой записи ISO третий раздел и файлы на нём
+исчезают, шаг повторяется. На этот момент таблица MBR (dos) образа
+содержит два раздела (ISO9660 и EFI vfat); запись в пустой слот MBR
+не трогает загрузочный код и файловую систему ISO, но один раз
+после процедуры стоит загрузиться с флешки и убедиться, что она
+грузится.
 
 ```fish
 # 1. Раздел в свободном месте после образа (проверить размер до mkfs!)
@@ -93,12 +107,26 @@ lsblk -f /dev/sdX
 # 2. Формат и метка
 sudo mkfs.ext4 -L WDISTR_KEYS -m 0 /dev/sdX3
 
-# 3. Положить конфиг и ключи (файлы — с рабочей машины)
+# 3. Дерево персонального окружения (снимок БД — через sqlite backup:
+#    cp живой базы может поймать несогласованное состояние WAL)
+rm -rf /tmp/opencode/personal-env
+mkdir -p /tmp/opencode/personal-env/.config /tmp/opencode/personal-env/.local/share /tmp/opencode/personal-env/.local/state /tmp/opencode/personal-env/.cache
+cp -a ~/.config/opencode /tmp/opencode/personal-env/.config/
+rm -f /tmp/opencode/personal-env/.config/opencode/service.json
+tar -C ~/.local/share -cf - --exclude='opencode/opencode.db' --exclude='opencode/opencode.db-wal' --exclude='opencode/opencode.db-shm' opencode | tar -C /tmp/opencode/personal-env/.local/share -xf -
+sqlite3 ~/.local/share/opencode/opencode.db ".backup '/tmp/opencode/personal-env/.local/share/opencode/opencode.db'"
+chmod 600 /tmp/opencode/personal-env/.local/share/opencode/opencode.db
+cp -a ~/.local/state/opencode /tmp/opencode/personal-env/.local/state/
+rm -rf /tmp/opencode/personal-env/.local/state/opencode/service.json /tmp/opencode/personal-env/.local/state/opencode/pty /tmp/opencode/personal-env/.local/state/opencode/locks
+cp -a ~/.cache/opencode /tmp/opencode/personal-env/.cache/
+
+# 4. Скопировать дерево на флешку (старые плоские файлы убрать)
 sudo mkdir -p /mnt/keys
-sudo mount /dev/disk/by-label/WDISTR_KEYS /mnt/keys
-sudo install -m 600 ~/.config/opencode/opencode.jsonc /mnt/keys/opencode.jsonc
-test -f ~/.config/opencode/nano-gpt.key && sudo install -m 600 ~/.config/opencode/nano-gpt.key /mnt/keys/nano-gpt.key
-test -f ~/.local/share/opencode/auth.json && sudo install -m 600 ~/.local/share/opencode/auth.json /mnt/keys/auth.json
+sudo mount /dev/sdd3 /mnt/keys
+sudo rm -rf /mnt/keys/personal /mnt/keys/opencode.jsonc /mnt/keys/nano-gpt.key /mnt/keys/auth.json
+sudo mkdir -p /mnt/keys/personal
+sudo cp -a /tmp/opencode/personal-env/. /mnt/keys/personal/
+sudo chown -R root:root /mnt/keys/personal
 sudo umount /mnt/keys
 ```
 
@@ -108,11 +136,11 @@ sudo umount /mnt/keys
 ### Автоподхват в живой среде (UEFI, без правок ISO)
 
 Сама живая среда с разделом `WDISTR_KEYS` ничего не делает. Чтобы
-конфиг и ключи подхватывались сами, правится ТОЛЬКО личная флешка:
-на разделе рядом с конфигом кладётся скрипт `apply.sh`, а в
-загрузочную запись systemd-boot на EFI-разделе флешки
-(`ARCHISO_EFI`, vfat, `loader/entries/01-archiso-linux.conf`) в
-строку `options` дописываются два параметра ядра:
+персональное окружение подхватывалось само, правится ТОЛЬКО личная
+флешка: на разделе кладётся скрипт `apply.sh`, а в загрузочную
+запись systemd-boot на EFI-разделе флешки (`ARCHISO_EFI`, vfat,
+`loader/entries/01-archiso-linux.conf`) в строку `options`
+дописываются два параметра ядра:
 
     systemd.mount-extra=LABEL=WDISTR_KEYS:/opt:ext4 script=/opt/apply.sh
 
@@ -120,29 +148,23 @@ sudo umount /mnt/keys
 раздел в `/opt` (в live это пустой каталог; `/mnt` не годится — его
 занимает `setup`) до запуска консоли, а штатный
 `/root/.automated_script.sh` (его зовёт `.zlogin` при автовходе root)
-копирует и запускает `/opt/apply.sh`. Дистрибутив и публичный ISO не
-меняются, личных данных в образе нет.
-
-Скрипт на разделе (записать один раз после форматирования):
+копирует и запускает `/opt/apply.sh`, который раскладывает дерево
+`/opt/personal` в `/root`. Дистрибутив и публичный ISO не меняются,
+личных данных в образе нет.
 
 ```fish
-sudo mkdir -p /mnt/keys
 sudo mount /dev/sdd3 /mnt/keys
 sudo sh -c 'cat > /mnt/keys/apply.sh <<"EOF"
 #!/bin/sh
-# Личный скрипт живой среды (лежит на WDISTR_KEYS, монтируется в /opt).
-SRC=/opt
-mkdir -p /root/.config/opencode /root/.local/share/opencode
-if [ -f "$SRC/opencode.jsonc" ]; then
-    install -m 600 "$SRC/opencode.jsonc" /root/.config/opencode/opencode.jsonc
+# Персональное окружение: дерево /opt/personal повторяет /root
+# (папки opencode и прочее личное). Копируется в tmpfs живой среды.
+SRC=/opt/personal
+if [ -d "$SRC" ]; then
+    echo "wdistr: загружаю персональное окружение с WDISTR_KEYS..."
+    cp -a "$SRC/." /root/
+    rm -f /root/.config/opencode/service.json /root/.local/state/opencode/service.json
+    echo "wdistr: персональное окружение загружено"
 fi
-if [ -f "$SRC/nano-gpt.key" ]; then
-    install -m 600 "$SRC/nano-gpt.key" /root/.config/opencode/nano-gpt.key
-fi
-if [ -f "$SRC/auth.json" ]; then
-    install -m 600 "$SRC/auth.json" /root/.local/share/opencode/auth.json
-fi
-echo "wdistr: конфиг opencode загружен с WDISTR_KEYS"
 EOF'
 sudo chmod 755 /mnt/keys/apply.sh
 sudo umount /mnt/keys
@@ -163,38 +185,31 @@ sudo umount /mnt/efi
 лежит внутри ISO9660 и не редактируется — там только ручной путь
 ниже. `dd` нового ISO затирает и EFI-раздел, и `WDISTR_KEYS` — после
 каждой перезаписи флешки разметку, `apply.sh` и правку записи
-загрузчика повторять.
+загрузчика повторять. Дерево около 700 МБ: копирование в tmpfs при
+загрузке занимает несколько секунд (на время копирования скрипт
+печатает строку «загружаю…»).
 
 Вручную (BIOS, старый образ или если автоподхват не сработал) — в
 живой среде root, перед запуском `opencode`:
 
 ```sh
-mkdir -p /root/.config/opencode /root/.local/share/opencode
 mount /dev/disk/by-label/WDISTR_KEYS /mnt
-install -m 600 /mnt/opencode.jsonc /root/.config/opencode/opencode.jsonc
-test -f /mnt/nano-gpt.key && install -m 600 /mnt/nano-gpt.key /root/.config/opencode/nano-gpt.key
-test -f /mnt/auth.json && install -m 600 /mnt/auth.json /root/.local/share/opencode/auth.json
+cp -a /mnt/personal/. /root/
 opencode
 ```
 
 Что помнить:
 
-- конфиг из `~/.config/opencode/opencode.jsonc` может содержать
-  локальные провайдеры (`127.0.0.1`) и MCP-серверы (`fff`,
-  `codebase-memory-mcp` и т. п.), которых в живой среде нет; для
-  флешки лучше держать упрощённую копию только с внешним провайдером
-  и его ключом (либо проверить в деле, что лишние записи не мешают);
-- opencode v2 хранит учётки OAuth (`opencode auth login`) в базе
-  `~/.local/share/opencode/opencode.db` (таблица `credential`), а не
-  в `auth.json` — в живой среде окажутся только провайдеры, ключи
-  которых лежат в `opencode.jsonc`/отдельном файле ключа; модель по
-  умолчанию из такого конфига может смотреть на провайдера без
-  ключа, тогда в TUI нужно выбрать модель провайдера с ключом (или
-  поправить `"model"` в копии конфига на флешке);
-- ключ лежит на флешке открытым текстом: флешка потерялась — ключ
-  отозвать;
-- после смены ключа/конфига обновить файл на разделе (смонтировать и
-  снова `install`);
+- снимок базы делать только `sqlite3 ... ".backup ..."`: копировать
+  живой `opencode.db` через `cp` нельзя (WAL пишется параллельно);
+- в дереве нет `service.json` (config и state): это привязка к
+  адресу/порту живого сервиса рабочей машины, в живой среде он
+  помешал бы запуску;
+- всё содержимое окружения — открытым текстом на флешке (ключи,
+  история сессий, логи и выводы команд): флешка личная; потерялась —
+  отозвать ключ;
+- после изменений в opencode на рабочей машине (новые ключи,
+  конфиг) повторить сборку дерева и копирование на флешку;
 - альтернатива при частых перезаписях ISO — Ventoy (ISO кладётся
   файлом на раздел данных, личные файлы рядом и переживают
   обновление образа), но это другой загрузчик и другая схема, чем
