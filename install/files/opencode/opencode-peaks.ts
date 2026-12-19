@@ -10,7 +10,13 @@
 //
 // Если каталог недоступен или ключа нет, скрипт ничего не меняет и выходит с кодом 0:
 // офлайн-сборка должна остаться возможной, а таймер — не будить зря.
+//
+// Ключ берётся из таблицы credential в ~/.local/share/opencode/opencode.db: сначала
+// opencode-go, иначе ключ или OAuth-токен интеграции opencode. Ту же сверку ежедневно
+// запускает пользовательский opencode-watch.timer
+// (~/.config/systemd/user/opencode-watch.{timer,service} → ~/bin/opencode-watch.ts).
 
+import { Database } from "bun:sqlite"
 import { readFile, writeFile } from "node:fs/promises"
 import { homedir } from "node:os"
 import { join } from "node:path"
@@ -24,7 +30,7 @@ if (!root) {
 }
 
 const file = join(root, "packages/tui/src/feature-plugins/sidebar/tariff.ts")
-const auth = join(homedir(), ".local/share/opencode/auth.json")
+const database = join(homedir(), ".local/share/opencode/opencode.db")
 const url = "https://opencode.ai/inference/go/openai/v1/models"
 
 const warn = (message: string) => console.error(`Окна тарифа: ${message} — оставляю как есть`)
@@ -60,14 +66,23 @@ const text = await readFile(file, "utf8")
 // Совпадает ли номер модели в таблице с тем, что нашла проверка: ключи пишутся как provider/model.
 const keyed = (id: string) => `opencode-go/${id}`
 
-let key: string
+let key = ""
 try {
-  key = JSON.parse(await readFile(auth, "utf8"))["opencode-go"]?.key
+  const db = new Database(database, { readonly: true })
+  // Отдельного ключа opencode-go может не быть: Go работает и с ключом интеграции opencode.
+  const row = db
+    .query(
+      "SELECT value FROM credential WHERE integration_id IN ('opencode-go', 'opencode') ORDER BY CASE integration_id WHEN 'opencode-go' THEN 0 ELSE 1 END LIMIT 1",
+    )
+    .get() as { value?: string } | null
+  db.close()
+  const credential = row?.value ? JSON.parse(row.value) : undefined
+  key = credential?.type === "oauth" ? (credential.access ?? "") : (credential?.key ?? "")
 } catch {
   key = ""
 }
 if (!key) {
-  warn("в auth.json нет ключа opencode-go")
+  warn("в opencode.db нет ключа opencode-go или opencode")
   process.exit(0)
 }
 

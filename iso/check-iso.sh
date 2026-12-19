@@ -341,26 +341,33 @@ else:
 # без службы PipeWire сидит в SCHED_OTHER и под нагрузкой трещит.
 # Юнит Type=dbus, оживает по первому запросу, но держим включённым.
 services = cfg.get('services', [])
-svc_missing = [s for s in ('bluetooth', 'smartd', 'systemd-resolved', 'rtkit-daemon', 'vboxservice', 'cups') if s not in services]
+svc_missing = [s for s in ('bluetooth', 'smartd', 'systemd-resolved', 'unbound', 'rtkit-daemon', 'vboxservice', 'cups') if s not in services]
 if not svc_missing:
-    ok(f'сервисы: bluetooth, smartd, systemd-resolved, rtkit-daemon, vboxservice, cups включены ({", ".join(services)})')
+    ok(f'сервисы: bluetooth, smartd, systemd-resolved, unbound, rtkit-daemon, vboxservice, cups включены ({", ".join(services)})')
 else:
     fail(f'сервисы: нет {svc_missing}, services[] = {services}')
 
-# 15. Симлинк resolv.conf на stub-конфиг resolved — штатный путь для
-# программ, читающих файл напрямую (без него они минуют кэш).
-# Симлинк ставит setup-continue копированием в /mnt напрямую, а НЕ
-# custom_commands: те идут через arch-chroot, который bind-монтирует
-# /etc/resolv.conf хоста поверх /mnt — «ln» падает с «Device or resource
-# busy» (опыт установки 2026-10-16). Проверяем обе стороны.
-if 'stub-resolv.conf' in setup and '/mnt/etc/resolv.conf' in setup:
-    ok('resolved: симлинк ставит setup-continue (в /mnt напрямую)')
+# 15. DNS-цепочка unbound -> resolved (решение 2026-12-19). resolv.conf
+# целевой — обычный файл nameserver 127.0.0.1 (unbound), не симлинк на
+# stub resolved; nsswitch.conf без resolve в hosts (иначе glibc ходит в
+# resolved по D-Bus мимо unbound). Обе правки — в setup-continue после
+# archinstall, напрямую в /mnt: custom_commands идут через arch-chroot,
+# который bind-монтирует resolv.conf хоста поверх /mnt (опыт 2026-10-16).
+if ('nameserver 127.0.0.1' in setup and 'options edns0' in setup
+        and 'rm -f /mnt/etc/resolv.conf' in setup):
+    ok('unbound: resolv.conf — статический файл 127.0.0.1 пишет setup-continue')
 else:
-    fail('resolved: setup-continue не ставит симлинк resolv.conf -> stub')
-if any('stub-resolv.conf' in c or 'resolv.conf' in c for c in cmds):
-    fail('resolved: симлинк resolv.conf в custom_commands — там arch-chroot его уронит')
+    fail('unbound: setup-continue не пишет статический resolv.conf 127.0.0.1')
+if '/run/systemd/resolve/stub-resolv.conf' in setup:
+    fail('resolved: в setup-continue остался старый симлинк resolv.conf -> stub')
+if 'hosts: mymachines files myhostname dns' in setup and '/mnt/etc/nsswitch.conf' in setup:
+    ok('unbound: nsswitch.conf — resolve убран из hosts (setup-continue)')
 else:
-    ok('resolved: симлинка resolv.conf в custom_commands нет (правильно)')
+    fail('unbound: setup-continue не правит hosts в nsswitch.conf')
+if any('/etc/resolv.conf' in c for c in cmds):
+    fail('unbound: /etc/resolv.conf упомянут в custom_commands — arch-chroot bind-монтирует его')
+else:
+    ok('unbound: resolv.conf в custom_commands не трогают (правильно)')
 
 # 16. gai.conf: хук ищет НЕЗАКОММЕНТИРОВАННУЮ строку (^[^#]) — наивный
 # grep -q матчит закомментированный пример стокового файла и пропускает
@@ -1094,7 +1101,7 @@ else:
     fail(f'keyd: ELF в образе = {ktl_elf_img}, ELF в доставке = {ktl_elf_cmd}, '
          f'лишний xorg-конфиг доставлен = {bool(xk_cmds)}')
 
-# 60. Сборка opencode 2.6.3 (обновление 2026-12-18): v2.6.3 встраивает
+# 60. Сборка opencode 2.6.4 (обновление 2026-12-19): v2.6.3+ встраивает
 # в CLI Rune Web bundle из packages/desktop/target/web — сборкой
 # scripts/web.ps1 (PowerShell) с wasm-целью Rust и wasm-bindgen ровно
 # версии из Cargo.lock. Зависимости: powershell-bin — в AUR-списке
@@ -1107,10 +1114,10 @@ build_deps_ok = ('rustup' in utils and 'binaryen' in utils
 recipe = oc_files.get('opencode.fish', b'')
 web_ok = b'scripts/web.ps1' in recipe and b'opencode-peaks.ts' in recipe
 if build_deps_ok and web_ok:
-    ok('opencode: сборка 2.6.3 — rustup/binaryen в packages[], '
+    ok('opencode: сборка 2.6.4 — rustup/binaryen в packages[], '
        'powershell-bin в AUR-списке, рецепт зовёт web.ps1 и opencode-peaks.ts')
 else:
-    fail(f'opencode 2.6.3: rustup = {"rustup" in utils}, '
+    fail(f'opencode 2.6.4: rustup = {"rustup" in utils}, '
          f'binaryen = {"binaryen" in utils}, '
          f'powershell-bin в AUR = {"powershell-bin" in aur_list}, '
          f'рецепт: web.ps1 = {b"scripts/web.ps1" in recipe}, '
@@ -1149,6 +1156,42 @@ else:
          f'скрипт найден = {bool(upd_script)}, '
          f'нет юнитов: {upd_missing or "—"}, '
          f'нет меток таймеров: {upd_timer_missing or "—"}')
+
+# 62. Локальный кэш unbound перед resolved (решение 2026-12-19):
+# AmneziaVPN перезапускает resolved и обнуляет кэш; unbound слушает
+# 127.0.0.1:53, форвардит в stub resolved 127.0.0.53:53, отдаёт
+# просроченное и сохраняет кэш на диск. Файлы доставляются в цель
+# custom_commands, ключи управления генерируются там же в chroot.
+def ub_payload(marker_path):
+    for c in cmds:
+        if marker_path in c:
+            m = re.search(r"echo '([A-Za-z0-9+/=]+)' \| base64 -d", c)
+            if m:
+                return base64.b64decode(m.group(1)).decode('utf-8', 'replace')
+    return ''
+
+ub_local = ub_payload('/etc/unbound/conf.d/local.conf')
+ub_persist = ub_payload('/etc/systemd/system/unbound.service.d/cache-persist.conf')
+ub_resolved = ub_payload('/etc/systemd/resolved.conf.d/10-ignore-foreign-resolv.conf')
+ub_nm = ub_payload('/etc/NetworkManager/conf.d/90-unbound-dns.conf')
+ub_local_ok = all(x in ub_local for x in (
+    'interface: 127.0.0.1', 'forward-addr: 127.0.0.53',
+    'serve-expired: yes', 'remote-control:'))
+ub_persist_ok = 'dump_cache' in ub_persist and 'load_cache' in ub_persist
+ub_resolved_ok = 'DNS=' in ub_resolved
+ub_nm_ok = 'dns=none' in ub_nm
+ub_include_ok = any('include-toplevel' in c and '/etc/unbound/conf.d/*.conf' in c for c in cmds)
+ub_keys_ok = any('unbound-control-setup' in c for c in cmds)
+ub_check_ok = any('unbound-checkconf' in c for c in cmds)
+if ('unbound' in utils and ub_local_ok and ub_persist_ok and ub_resolved_ok
+        and ub_nm_ok and ub_include_ok and ub_keys_ok and ub_check_ok):
+    ok('unbound: пакет/служба, local.conf (127.0.0.1 -> 127.0.0.53), дамп кэша, '
+       'drop-in resolved/NM, include-toplevel, ключи и unbound-checkconf')
+else:
+    fail(f'unbound: пакет = {"unbound" in utils}, local.conf = {ub_local_ok}, '
+         f'cache-persist = {ub_persist_ok}, resolved DNS= = {ub_resolved_ok}, '
+         f'NM dns=none = {ub_nm_ok}, include-toplevel = {ub_include_ok}, '
+         f'unbound-control-setup = {ub_keys_ok}, checkconf = {ub_check_ok}')
 
 print()
 print(f'  инфо:   custom_commands — {len(cmds)} команд')

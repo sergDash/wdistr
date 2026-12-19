@@ -292,6 +292,33 @@ def main() -> None:
         # всегда падает с «Device or resource busy» (опыт установки
         # 2026-10-16). Симлинк ставит setup-continue после archinstall,
         # копируя в /mnt напрямую, без chroot.
+        # unbound перед resolved (решение 2026-12-19): AmneziaVPN при
+        # каждом подключении/отключении перезапускает resolved и
+        # обнуляет его кэш, а serve-expired в самом resolved не
+        # спасает (StaleRetentionSec=0); вышестоящие через туннель
+        # периодически деградируют. Unbound слушает 127.0.0.1:53,
+        # форвардит в stub resolved 127.0.0.53:53 и сохраняет кэш на
+        # диск между рестартами/перезагрузками. Поток и замеры —
+        # Cards/DNS - Кэш unbound перед resolved.md.
+        # Пакет и служба — в packages[]/services[]; ключи управления
+        # генерируются здесь в chroot (в репозиторий не кладём),
+        # include-toplevel дописываем в сток unbound.conf (конфиг в
+        # backup-массиве пакета, правка переживает обновления).
+        # resolv.conf статический (nameserver 127.0.0.1) пишет
+        # setup-continue после archinstall; nsswitch.conf без resolve —
+        # там же. resolv.conf.d и NetworkManager/conf.d доставляем
+        # здесь, до переключения: без них resolved подхватил бы
+        # 127.0.0.1 из статического resolv.conf как глобальный
+        # вышестоящий (петля resolved -> unbound -> resolved), а NM
+        # перезаписывал бы resolv.conf при переподключении сети.
+        deliver(FILES / "unbound/local.conf", "/etc/unbound/conf.d/local.conf"),
+        deliver(FILES / "unbound/cache-persist.conf", "/etc/systemd/system/unbound.service.d/cache-persist.conf"),
+        deliver(FILES / "unbound/resolved-ignore-foreign.conf", "/etc/systemd/resolved.conf.d/10-ignore-foreign-resolv.conf"),
+        deliver(FILES / "unbound/networkmanager-dns-none.conf", "/etc/NetworkManager/conf.d/90-unbound-dns.conf"),
+        "grep -qF 'include-toplevel: \"/etc/unbound/conf.d/*.conf\"' /etc/unbound/unbound.conf "
+        "|| echo 'include-toplevel: \"/etc/unbound/conf.d/*.conf\"' >> /etc/unbound/unbound.conf",
+        "test -s /etc/unbound/unbound_control.pem || unbound-control-setup -d /etc/unbound",
+        "unbound-checkconf /etc/unbound/unbound.conf",
         # AGENTS.md установленной системы — инструкция для агента в
         # целевой: логика двухфазной установки, логи, самопроверка
         # (идея 2026-09-26, реализация 2026-10-14). Системная копия —
@@ -562,7 +589,9 @@ def main() -> None:
         # С 2026-12-18 (v2.6.3) патчей семь и добавлен opencode-peaks.ts:
         # рецепт гоняет его перед bun install, чтобы обновить таблицу
         # пиковых окон тарифа из каталога Go (без сети/ключа он ничего
-        # не меняет и оставляет значения из патча 5).
+        # не меняет и оставляет значения из патча 5). С 2.6.4 ключ
+        # берётся из таблицы credential в opencode.db (auth.json больше
+        # нет), а не из файла — opencode-peaks.ts читает базу.
         # Переменная U живёт только внутри одной команды: каждая строка
         # custom_commands исполняется отдельным shell
         "U=$(getent passwd | awk -F: '$3>=1000 && $3<65534 {print $1; exit}') && "

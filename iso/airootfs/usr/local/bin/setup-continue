@@ -302,21 +302,41 @@ if ! cp -a /usr/local/share/keyd/us.txt /usr/local/share/keyd/ru.txt /mnt/usr/lo
     FAIL=$((FAIL + 1))
 fi
 
-# Симлинк resolv.conf → stub resolved. Ставим ЗДЕСЬ, а не в
-# custom_commands: те идут через arch-chroot, который bind-монтирует
-# /etc/resolv.conf хоста поверх /mnt/etc/resolv.conf на время команды —
-# «ln -sf» пытается заменить точку монтирования и падает с «Device or
-# resource busy» (опыт установки 2026-10-16). Здесь мы пишем в /mnt
-# напрямую, монтирования нет. Цель /run/systemd/resolve/stub-resolv.conf
-# появится после первой загрузки с работающим resolved — до этого симлинк
-# битый, но в /run свежей системы это безвредно.
-if ! ln -sf /run/systemd/resolve/stub-resolv.conf /mnt/etc/resolv.conf; then
-    echo "ОШИБКА доставки: симлинк /etc/resolv.conf -> stub resolved" >&2
+# DNS-цепочка целевой системы (решение 2026-12-19): приложение/glibc ->
+# unbound 127.0.0.1:53 (кэш, переживает рестарты resolved) ->
+# systemd-resolved stub 127.0.0.53:53 -> DNS линков (NM).
+# Ставим ЗДЕСЬ, а не в custom_commands: те идут через arch-chroot, который
+# bind-монтирует /etc/resolv.conf хоста поверх /mnt/etc/resolv.conf на время
+# команды — замена точки монтирования падает с «Device or resource busy»
+# (опыт установки 2026-10-16). Здесь мы пишем в /mnt напрямую, монтирования
+# нет.
+# nsswitch.conf: убираем resolve из hosts — иначе glibc-программы
+# (getaddrinfo) ходили бы в resolved по D-Bus мимо unbound, а кэш видели
+# только dig/nslookup. После переключения и resolv.conf, и nsswitch уже
+# согласованы к первой загрузке (окна с разными резолверами нет).
+if [ -f /mnt/etc/nsswitch.conf ]; then
+    if ! sed -i -E 's/^hosts:.*/hosts: mymachines files myhostname dns/' /mnt/etc/nsswitch.conf; then
+        echo "ОШИБКА доставки: nsswitch.conf (убрать resolve из hosts)" >&2
+        FAIL=$((FAIL + 1))
+    fi
+else
+    echo "ОШИБКА доставки: /mnt/etc/nsswitch.conf отсутствует" >&2
+    FAIL=$((FAIL + 1))
+fi
+
+# resolv.conf — обычный файл на unbound (127.0.0.1), а не симлинк на stub
+# resolved: симлинк указывал бы glibc мимо кэша. options edns0 — как у
+# stub-resolv.conf. Сначала rm: в цели мог остаться симлинк прошлой
+# установки (запись через него ушла бы в /run, а не в /mnt/etc).
+if ! { rm -f /mnt/etc/resolv.conf &&
+       printf 'nameserver 127.0.0.1\noptions edns0\n' > /mnt/etc/resolv.conf &&
+       chmod 644 /mnt/etc/resolv.conf; }; then
+    echo "ОШИБКА доставки: /etc/resolv.conf -> unbound 127.0.0.1" >&2
     FAIL=$((FAIL + 1))
 fi
 
 if [ "$FAIL" -eq 0 ]; then
-    echo "Доставка из живой среды готова: opencode, шрифты Windows, курсоры, тема, карты keyd, консоль (vconsole + ter-u16n), resolv.conf."
+    echo "Доставка из живой среды готова: opencode, шрифты Windows, курсоры, тема, карты keyd, консоль (vconsole + ter-u16n), resolv.conf (unbound 127.0.0.1), nsswitch."
 else
     echo "ВНИМАНИЕ: не доехало файлов: $FAIL — сообщения выше." >&2
 fi
