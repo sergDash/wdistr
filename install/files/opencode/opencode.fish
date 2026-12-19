@@ -67,8 +67,7 @@ end
 # Здесь сборка перезаписывает таблицу свежими значениями из каталога Go. Ключ скрипт
 # берёт из таблицы credential в ~/.local/share/opencode/opencode.db. Если спросить каталог
 # не удалось (нет сети или ключа), остаются значения, которые нёс патч.
-# Ту же сверку ежедневно запускает пользовательский таймер opencode-watch.timer:
-# ~/.config/systemd/user/opencode-watch.{timer,service} → ~/bin/opencode-watch.ts.
+# Ту же сверку можно повесить на пользовательский таймер (в дистрибутив он не входит).
 bun ~/bin/opencode-peaks.ts --write $SRC; or fail
 
 bun install --frozen-lockfile; or fail
