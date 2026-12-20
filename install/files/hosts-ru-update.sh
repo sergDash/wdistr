@@ -1,0 +1,162 @@
+#!/bin/sh
+# Закрепление A-записей имён из /etc/hosts-ru в unbound (wdistr).
+#
+# Список ведёт пользователь (файл принадлежит ему); скрипт раз в сутки
+# спрашивает имена через DNS физического интерфейса (enp6s0 и т.п.) —
+# мимо туннеля AmneziaVPN. Причина: DNS ряда российских сайтов (GeoDNS)
+# не отвечает запросам из-за границы (через VPN приходит NXDOMAIN, опыт
+# 2026-12-20), а через провайдера адрес есть; перечень — заведомо
+# разрешённые российские сайты, поэтому российский DNS для них корректен.
+#
+# Результат — /etc/unbound/conf.d/90-hosts-ru.conf с local-data и
+# reload_keep_cache (основной кэш unbound не сбрасывается). На AAAA
+# unbound отвечает NODATA локально — в туннель запрос не уходит.
+# Лог — install-log/hosts-ru-update.log.
+set -u
+
+LIST="/etc/hosts-ru"
+TARGET="/etc/unbound/conf.d/90-hosts-ru.conf"
+UNBOUND_CONF="/etc/unbound/unbound.conf"
+
+USER_HOME="$(getent passwd | awk -F: '$3 >= 1000 && $3 < 65534 { print $6; exit }')"
+LOGDIR="$USER_HOME/install-log"
+LOG="$LOGDIR/hosts-ru-update.log"
+mkdir -p "$LOGDIR"
+
+log() { printf '%s\n' "$*" >> "$LOG"; }
+
+# Физический интерфейс провайдера. Туннели AmneziaVPN (tun*) занимают
+# маршруты 0.0.0.0/1 и 128.0.0.0/1 и default не перекрывают; если VPN
+# всё же перекрыл default, берём первый не-туннельный дефолт.
+IFACE="$(ip -o route show default 2>/dev/null | awk '
+    { dev = ""; for (i = 1; i <= NF; i++) if ($i == "dev") { dev = $(i + 1); break }
+      if (dev != "" && dev !~ /^(tun|wg|utun|ppp)/) { print dev; exit } }')"
+
+log "== hosts-ru: $(date -Is) =="
+if [ -z "$IFACE" ]; then
+    log "  нет физического интерфейса с маршрутом по умолчанию — пропуск, старые записи остаются"
+    exit 0
+fi
+if [ ! -r "$LIST" ]; then
+    log "  нет списка $LIST — пропуск, старые записи остаются"
+    exit 0
+fi
+
+WORK="$(mktemp -d /tmp/hosts-ru-update.XXXXXX)"
+trap 'rm -rf "$WORK"; chown -R "$(stat -c %U:%G "$USER_HOME")" "$LOGDIR" 2>/dev/null || true' EXIT
+OLD="$WORK/old"   # пары "имя ip" из предыдущего 90-hosts-ru.conf
+NEW="$WORK/new"   # пары "имя ip" этого прогона
+: > "$OLD"
+: > "$NEW"
+
+# Прошлые закрепления: нужны, чтобы при сбое резолва не потерять
+# запись имени, которое сегодня не разрешилось (оставляем как было).
+if [ -r "$TARGET" ]; then
+    sed -n 's/^[[:space:]]*local-data: "\([^" ]*\) IN A \([0-9.]*\)"[[:space:]]*$/\1 \2/p' "$TARGET" \
+        | sed 's/\. / /' > "$OLD"
+fi
+
+count_names=0
+count_ips=0
+errors=0
+
+while IFS= read -r raw || [ -n "$raw" ]; do
+    # Комментарий и лишние пробелы отрезаем; берём первое поле строки.
+    line="${raw%%#*}"
+    name="$(printf '%s' "$line" | awk '{print $1}')"
+    [ -n "$name" ] || continue
+    name="${name%.}"
+    case "$name" in
+        *[!A-Za-z0-9._-]*)
+            log "  пропуск (не похоже на имя): $name"
+            errors=$((errors + 1))
+            continue
+            ;;
+    esac
+
+    old_ips="$(awk -v n="$name" '$1 == n { printf "%s ", $2 }' "$OLD")"
+    old_norm="$(printf '%s\n' $old_ips | sort | tr '\n' ' ' | sed 's/ *$//')"
+
+    # Спрашиваем через link-specific resolved: --interface заставляет
+    # resolved взять DNS-серверы физического линка (мимо tun2).
+    out="$(resolvectl query --interface="$IFACE" --legend=no --type=A "$name" 2>/dev/null)" || out=""
+    ips="$(printf '%s\n' "$out" | sed -n 's/.* IN A \([0-9.]*\).*/\1/p' | sort -u)"
+
+    good=""
+    for ip in $ips; do
+        # Заглушки блокировок (0.0.0.0, loopback) не закрепляем.
+        case "$ip" in
+            0.0.0.0|127.*) continue ;;
+        esac
+        good="$good$ip "
+    done
+    good="$(printf '%s\n' $good | sort -u | tr '\n' ' ' | sed 's/ *$//')"
+
+    if [ -z "$good" ]; then
+        log "  $name: не разрешилось через $IFACE, оставляю ${old_norm:-пусто}"
+        for ip in $old_ips; do
+            printf '%s %s\n' "$name" "$ip" >> "$NEW"
+        done
+        errors=$((errors + 1))
+        continue
+    fi
+
+    if [ "$old_norm" != "$good" ]; then
+        log "  $name: ${old_norm:-нет} -> $good"
+    fi
+    for ip in $good; do
+        printf '%s %s\n' "$name" "$ip" >> "$NEW"
+        count_ips=$((count_ips + 1))
+    done
+    count_names=$((count_names + 1))
+done < "$LIST"
+
+# Собираем конфиг: local-data без local-zone — unbound сам создаёт
+# прозрачную локальную зону на каждое имя: A отвечается локально,
+# AAAA получает локальный NODATA, остальные имена зоны идут наружу.
+NEW_TMP="$WORK/target.conf"
+{
+    echo "# Файл создан wdistr-hosts-ru-update из /etc/hosts-ru."
+    echo "# Не редактировать вручную: правится /etc/hosts-ru, таймер перезапишет."
+    echo "# AAAA не указан намеренно: на AAAA unbound отвечает NODATA локально."
+    if [ -s "$NEW" ]; then
+        echo "server:"
+        sort -u "$NEW" | while read -r name ip; do
+            printf '    local-data: "%s. IN A %s"\n' "$name" "$ip"
+        done
+    fi
+} > "$NEW_TMP"
+
+if [ -f "$TARGET" ] && cmp -s "$NEW_TMP" "$TARGET"; then
+    log "  без изменений (имён: $count_names, A-записей: $count_ips, ошибок: $errors)"
+    exit 0
+fi
+
+# Ставим новый конфиг с откатом, если unbound-checkconf не примет.
+if [ -f "$TARGET" ]; then
+    cp -f "$TARGET" "$WORK/prev"
+fi
+cp -f "$NEW_TMP" "$TARGET"
+chmod 644 "$TARGET"
+if ! unbound-checkconf "$UNBOUND_CONF" >>"$LOG" 2>&1; then
+    log "  unbound-checkconf не принял конфиг — откат"
+    if [ -f "$WORK/prev" ]; then
+        cp -f "$WORK/prev" "$TARGET"
+    else
+        rm -f "$TARGET"
+    fi
+    exit 1
+fi
+
+if unbound-control -c "$UNBOUND_CONF" reload_keep_cache >>"$LOG" 2>&1; then
+    # reload_keep_cache сохраняет кэш, в том числе старые отрицательные
+    # ответы по этим именам; сбрасываем их, чтобы local-data заработало
+    # сразу (сам local-data сбросом не затрагивается).
+    awk '{ print $1 }' "$NEW" | sort -u | while read -r name; do
+        unbound-control -c "$UNBOUND_CONF" flush "$name" >>"$LOG" 2>&1 || true
+    done
+    log "  обновлено (имён: $count_names, A-записей: $count_ips, ошибок: $errors)"
+else
+    log "  конфиг записан, но reload_keep_cache не удался — применён будет при рестарте unbound"
+fi
+exit 0

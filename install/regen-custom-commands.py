@@ -319,6 +319,23 @@ def main() -> None:
         "|| echo 'include-toplevel: \"/etc/unbound/conf.d/*.conf\"' >> /etc/unbound/unbound.conf",
         "test -s /etc/unbound/unbound_control.pem || unbound-control-setup -d /etc/unbound",
         "unbound-checkconf /etc/unbound/unbound.conf",
+        # hosts-ru: закрепление A-записей имён российских сайтов, чьи
+        # DNS-серверы (GeoDNS) отвечают NXDOMAIN запросам из-за границы
+        # (опыт 2026-12-20: cp.beget.com через AmneziaVPN с выходом в
+        # Финляндии — пусто, через провайдера — 193.168.47.247). Список
+        # /etc/hosts-ru принадлежит первому пользователю (правится без
+        # root); ежедневный таймер спрашивает имена через DNS
+        # физического интерфейса (мимо туннеля — перечень заведомо
+        # разрешённых российских сайтов) и пишет local-data в
+        # /etc/unbound/conf.d/90-hosts-ru.conf с reload_keep_cache.
+        deliver(FILES / "hosts-ru-update.sh", "/usr/local/bin/wdistr-hosts-ru-update", "755"),
+        deliver(FILES / "hosts-ru-update.service", "/etc/systemd/system/wdistr-hosts-ru-update.service"),
+        deliver(FILES / "hosts-ru-update.timer", "/etc/systemd/system/wdistr-hosts-ru-update.timer"),
+        "systemctl enable wdistr-hosts-ru-update.timer",
+        "U=$(getent passwd | awk -F: '$3>=1000 && $3<65534 {print $1; exit}') && "
+        "test -n \"$U\" && "
+        + deliver(FILES / "hosts-ru", "/etc/hosts-ru", "644")
+        + " && chown $U:$U /etc/hosts-ru",
         # AGENTS.md установленной системы — инструкция для агента в
         # целевой: логика двухфазной установки, логи, самопроверка
         # (идея 2026-09-26, реализация 2026-10-14). Системная копия —

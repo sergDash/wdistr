@@ -1,0 +1,11 @@
+[Unit]
+Description=wdistr: обновление закреплённых имён из /etc/hosts-ru
+# Список /etc/hosts-ru закрепляет A-записи в unbound через DNS
+# физического интерфейса (мимо туннеля): DNS ряда российских сайтов
+# через зарубежный выход VPN отвечает NXDOMAIN (опыт 2026-12-20).
+After=network-online.target unbound.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/wdistr-hosts-ru-update

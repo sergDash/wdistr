@@ -1,0 +1,10 @@
+[Unit]
+Description=wdistr: ежедневное обновление /etc/hosts-ru
+
+[Timer]
+OnCalendar=daily
+RandomizedDelaySec=15min
+Persistent=true
+
+[Install]
+WantedBy=timers.target
