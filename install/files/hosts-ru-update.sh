@@ -11,12 +11,17 @@
 # Результат — /etc/unbound/conf.d/90-hosts-ru.conf с local-data и
 # reload_keep_cache (основной кэш unbound не сбрасывается). На AAAA
 # unbound отвечает NODATA локально — в туннель запрос не уходит.
+# Запускается таймером раз в 5 минут, но работу делает только если
+# /etc/hosts-ru изменился (mtime/размер) или прошли сутки с прошлого
+# успешного прогона; иначе тихо выходит (состояние —
+# /var/lib/wdistr/hosts-ru-update.state).
 # Лог — install-log/hosts-ru-update.log.
 set -u
 
 LIST="/etc/hosts-ru"
 TARGET="/etc/unbound/conf.d/90-hosts-ru.conf"
 UNBOUND_CONF="/etc/unbound/unbound.conf"
+STATE="/var/lib/wdistr/hosts-ru-update.state"
 
 USER_HOME="$(getent passwd | awk -F: '$3 >= 1000 && $3 < 65534 { print $6; exit }')"
 LOGDIR="$USER_HOME/install-log"
@@ -24,6 +29,50 @@ LOG="$LOGDIR/hosts-ru-update.log"
 mkdir -p "$LOGDIR"
 
 log() { printf '%s\n' "$*" >> "$LOG"; }
+
+if [ ! -r "$LIST" ]; then
+    exit 0
+fi
+
+# Нужен ли прогон: файл списка поправили (сменились mtime/размер),
+# прошли сутки с прошлого прогона, или целевой конфиг отсутствует.
+# Иначе тихо выходим — таймер частый, лог засорять нечем.
+cur_mtime="$(stat -c %Y "$LIST" 2>/dev/null)" || exit 0
+cur_size="$(stat -c %s "$LIST" 2>/dev/null)"
+cur_stamp="$cur_mtime:$cur_size"
+now="$(date +%s)"
+prev_stamp=""
+prev_updated=""
+if [ -r "$STATE" ]; then
+    prev_stamp="$(sed -n 's/^stamp=//p' "$STATE" | head -n1)"
+    prev_updated="$(sed -n 's/^updated=//p' "$STATE" | head -n1)"
+fi
+
+due=0
+if [ ! -s "$TARGET" ]; then
+    due=1
+fi
+if [ "$cur_stamp" != "$prev_stamp" ]; then
+    due=1
+fi
+case "$prev_updated" in
+    ''|*[!0-9]*)
+        due=1
+        ;;
+    *)
+        if [ $((now - prev_updated)) -ge 86400 ]; then
+            due=1
+        fi
+        ;;
+esac
+if [ "$due" -eq 0 ]; then
+    exit 0
+fi
+
+save_state() {
+    mkdir -p "$(dirname "$STATE")"
+    printf 'stamp=%s\nupdated=%s\n' "$cur_stamp" "$now" > "$STATE"
+}
 
 # Физический интерфейс провайдера. Туннели AmneziaVPN (tun*, amn0,
 # wg0, awg0) занимают маршруты 0.0.0.0/1 и 128.0.0.0/1 и default не
@@ -37,10 +86,7 @@ IFACE="$(ip -o route show default 2>/dev/null | awk '
 log "== hosts-ru: $(date -Is) =="
 if [ -z "$IFACE" ]; then
     log "  нет физического интерфейса с маршрутом по умолчанию — пропуск, старые записи остаются"
-    exit 0
-fi
-if [ ! -r "$LIST" ]; then
-    log "  нет списка $LIST — пропуск, старые записи остаются"
+    save_state
     exit 0
 fi
 log "  интерфейс: $IFACE; $(resolvectl dns "$IFACE" 2>/dev/null || echo "DNS линка не прочитан")"
@@ -132,6 +178,7 @@ NEW_TMP="$WORK/target.conf"
 
 if [ -f "$TARGET" ] && cmp -s "$NEW_TMP" "$TARGET"; then
     log "  без изменений (имён: $count_names, A-записей: $count_ips, ошибок: $errors)"
+    save_state
     exit 0
 fi
 
@@ -148,6 +195,7 @@ if ! unbound-checkconf "$UNBOUND_CONF" >>"$LOG" 2>&1; then
     else
         rm -f "$TARGET"
     fi
+    save_state
     exit 1
 fi
 
@@ -162,4 +210,5 @@ if unbound-control -c "$UNBOUND_CONF" reload_keep_cache >>"$LOG" 2>&1; then
 else
     log "  конфиг записан, но reload_keep_cache не удался — применён будет при рестарте unbound"
 fi
+save_state
 exit 0

@@ -1,9 +1,8 @@
 [Unit]
-Description=wdistr: ежедневное обновление /etc/hosts-ru
+Description=wdistr: проверка /etc/hosts-ru каждые 5 минут
 
 [Timer]
-OnCalendar=daily
-RandomizedDelaySec=15min
+OnCalendar=*:0/5
 Persistent=true
 
 [Install]
