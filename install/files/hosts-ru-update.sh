@@ -25,12 +25,14 @@ mkdir -p "$LOGDIR"
 
 log() { printf '%s\n' "$*" >> "$LOG"; }
 
-# Физический интерфейс провайдера. Туннели AmneziaVPN (tun*) занимают
-# маршруты 0.0.0.0/1 и 128.0.0.0/1 и default не перекрывают; если VPN
-# всё же перекрыл default, берём первый не-туннельный дефолт.
+# Физический интерфейс провайдера. Туннели AmneziaVPN (tun*, amn0,
+# wg0, awg0) занимают маршруты 0.0.0.0/1 и 128.0.0.0/1 и default не
+# перекрывают; если VPN всё же перекрыл default, берём первый
+# не-туннельный дефолт. Если такого нет — скрипт пропустит обновление,
+# сохранив прежние записи.
 IFACE="$(ip -o route show default 2>/dev/null | awk '
     { dev = ""; for (i = 1; i <= NF; i++) if ($i == "dev") { dev = $(i + 1); break }
-      if (dev != "" && dev !~ /^(tun|wg|utun|ppp)/) { print dev; exit } }')"
+      if (dev != "" && dev !~ /^(tun|wg|awg|amn|utun|ppp)/) { print dev; exit } }')"
 
 log "== hosts-ru: $(date -Is) =="
 if [ -z "$IFACE" ]; then
@@ -41,6 +43,7 @@ if [ ! -r "$LIST" ]; then
     log "  нет списка $LIST — пропуск, старые записи остаются"
     exit 0
 fi
+log "  интерфейс: $IFACE; $(resolvectl dns "$IFACE" 2>/dev/null || echo "DNS линка не прочитан")"
 
 WORK="$(mktemp -d /tmp/hosts-ru-update.XXXXXX)"
 trap 'rm -rf "$WORK"; chown -R "$(stat -c %U:%G "$USER_HOME")" "$LOGDIR" 2>/dev/null || true' EXIT
