@@ -1101,7 +1101,7 @@ else:
     fail(f'keyd: ELF в образе = {ktl_elf_img}, ELF в доставке = {ktl_elf_cmd}, '
          f'лишний xorg-конфиг доставлен = {bool(xk_cmds)}')
 
-# 60. Сборка opencode 2.6.4 (обновление 2026-12-19): v2.6.3+ встраивает
+# 60. Сборка opencode (обновление 2026-12-19, версия 2.6.7 с 2026-12-22): v2.6.3+ встраивает
 # в CLI Rune Web bundle из packages/desktop/target/web — сборкой
 # scripts/web.ps1 (PowerShell) с wasm-целью Rust и wasm-bindgen ровно
 # версии из Cargo.lock. Зависимости: powershell-bin — в AUR-списке
@@ -1114,10 +1114,10 @@ build_deps_ok = ('rustup' in utils and 'binaryen' in utils
 recipe = oc_files.get('opencode.fish', b'')
 web_ok = b'scripts/web.ps1' in recipe and b'opencode-peaks.ts' in recipe
 if build_deps_ok and web_ok:
-    ok('opencode: сборка 2.6.4 — rustup/binaryen в packages[], '
+    ok('opencode: сборка 2.6.7 — rustup/binaryen в packages[], '
        'powershell-bin в AUR-списке, рецепт зовёт web.ps1 и opencode-peaks.ts')
 else:
-    fail(f'opencode 2.6.4: rustup = {"rustup" in utils}, '
+    fail(f'opencode 2.6.7: rustup = {"rustup" in utils}, '
          f'binaryen = {"binaryen" in utils}, '
          f'powershell-bin в AUR = {"powershell-bin" in aur_list}, '
          f'рецепт: web.ps1 = {b"scripts/web.ps1" in recipe}, '
