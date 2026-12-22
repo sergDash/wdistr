@@ -42,7 +42,8 @@ date: 2026-12-19
 - **Старые файлы `/home` всё же в снимке**, если в `timeshift-gtk`
   включено «Include @home subvolume in backup»
   (`include_btrfs_home_for_backup: true` в `/etc/timeshift/timeshift.json`;
-  на рабочей машине 2026-12-19 — `true`). Тогда снимок содержит
+  на рабочей машине 2026-12-19 — `true`, и с 2026-12-22 это же значение
+  по умолчанию генерирует дистрибутив). Тогда снимок содержит
   подтом `@home`, но пункт GRUB его не подключает: смонтировать его
   можно отдельно, например
   `sudo mount -o ro,subvol=/timeshift-btrfs/snapshots/<дата>/@home /dev/<устройство> /mnt`

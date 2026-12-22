@@ -335,8 +335,69 @@ if ! { rm -f /mnt/etc/resolv.conf &&
     FAIL=$((FAIL + 1))
 fi
 
+# Timeshift: расписание по умолчанию (решение 2026-12-22, отменяет
+# «конфиг не поставлять» от 2026-10-13). Ежедневный снимок, хранить
+# 30 штук — Timeshift ротирует по счётчику, не по дням: при
+# count_daily=30 старый дневной снимок теряет тег, когда дневных
+# больше 30 и он старше 30 дней (auto_remove в SnapshotRepo.vala).
+# backup_device_uuid машинозависим (UUID btrfs-раздела с @), поэтому
+# файл генерируется здесь, а не кладётся в install/files или
+# custom_commands. include_btrfs_home_for_backup=true — в снимок
+# входит и @home (решение пользователя 2026-12-22). UUID берём у
+# смонтированного /mnt (findmnt, util-linux из base). Если файл уже
+# есть — не трогаем: повтор setup-continue и правки из timeshift-gtk
+# сохраняются. Запись через .new + mv: оборванная запись не оставит
+# полуфайл, который на повторе был бы принят за готовый конфиг.
+TS_JSON=/mnt/etc/timeshift/timeshift.json
+TS_UUID="$(findmnt -no UUID /mnt 2>/dev/null)"
+if [ -f "$TS_JSON" ]; then
+    echo "Timeshift: конфиг уже настроен, не трогаем ($TS_JSON)"
+elif [ -z "$TS_UUID" ] || ! mkdir -p /mnt/etc/timeshift; then
+    echo "ОШИБКА доставки: $TS_JSON (нет UUID корня или каталога)" >&2
+    FAIL=$((FAIL + 1))
+else
+    if cat > "$TS_JSON.new" <<EOF
+{
+  "backup_device_uuid" : "$TS_UUID",
+  "parent_device_uuid" : "",
+  "do_first_run" : "false",
+  "btrfs_mode" : "true",
+  "include_btrfs_home_for_backup" : "true",
+  "include_btrfs_home_for_restore" : "false",
+  "stop_cron_emails" : "true",
+  "schedule_monthly" : "false",
+  "schedule_weekly" : "false",
+  "schedule_daily" : "true",
+  "schedule_hourly" : "false",
+  "schedule_boot" : "false",
+  "count_monthly" : "4",
+  "count_weekly" : "4",
+  "count_daily" : "30",
+  "count_hourly" : "6",
+  "count_boot" : "5",
+  "snapshot_size" : "0",
+  "snapshot_count" : "0",
+  "date_format" : "%Y-%m-%d %H:%M:%S",
+  "exclude" : [],
+  "exclude-apps" : []
+}
+EOF
+    then
+        chmod 644 "$TS_JSON.new"
+        if ! mv -f "$TS_JSON.new" "$TS_JSON"; then
+            rm -f "$TS_JSON.new"
+            echo "ОШИБКА доставки: $TS_JSON" >&2
+            FAIL=$((FAIL + 1))
+        fi
+    else
+        rm -f "$TS_JSON.new"
+        echo "ОШИБКА доставки: $TS_JSON" >&2
+        FAIL=$((FAIL + 1))
+    fi
+fi
+
 if [ "$FAIL" -eq 0 ]; then
-    echo "Доставка из живой среды готова: opencode, шрифты Windows, курсоры, тема, карты keyd, консоль (vconsole + ter-u16n), resolv.conf (unbound 127.0.0.1), nsswitch."
+    echo "Доставка из живой среды готова: opencode, шрифты Windows, курсоры, тема, карты keyd, консоль (vconsole + ter-u16n), resolv.conf (unbound 127.0.0.1), nsswitch, расписание Timeshift (дневной, 30, с @home)."
 else
     echo "ВНИМАНИЕ: не доехало файлов: $FAIL — сообщения выше." >&2
 fi

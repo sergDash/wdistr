@@ -1193,6 +1193,40 @@ else:
          f'NM dns=none = {ub_nm_ok}, include-toplevel = {ub_include_ok}, '
          f'unbound-control-setup = {ub_keys_ok}, checkconf = {ub_check_ok}')
 
+# 63. Расписание Timeshift по умолчанию (решение 2026-12-22):
+# setup-continue генерирует /mnt/etc/timeshift/timeshift.json (UUID
+# корня, btrfs, daily 30, @home, без перезаписи), а снимок перед
+# обновлением держит не больше 7: Timeshift ondemand-снимки с
+# описанием не ротирует — старые удаляет сам скрипт.
+ts_cfg_ok = all(x in setup for x in (
+    '/mnt/etc/timeshift/timeshift.json',
+    '"backup_device_uuid" : "$TS_UUID"',
+    '"btrfs_mode" : "true"',
+    '"include_btrfs_home_for_backup" : "true"',
+    '"schedule_daily" : "true"',
+    '"count_daily" : "30"',
+    '"do_first_run" : "false"',
+    'findmnt -no UUID /mnt',
+    'if [ -f "$TS_JSON" ]',
+    'mv -f "$TS_JSON.new" "$TS_JSON"'))
+ts_snap = ''
+for c in cmds:
+    if '/usr/local/bin/wdistr-timeshift-snapshot' in c:
+        m = re.search(r"echo '([A-Za-z0-9+/=]+)' \| base64 -d", c)
+        if m:
+            ts_snap = base64.b64decode(m.group(1)).decode('utf-8', 'replace')
+            break
+ts_snap_ok = all(x in ts_snap for x in (
+    'MARKER="wdistr: перед обновлением"', 'KEEP=7',
+    'timeshift --list --scripted',
+    'timeshift --delete --snapshot "$n" --scripted'))
+if ts_cfg_ok and ts_snap_ok:
+    ok('Timeshift: конфиг по умолчанию (UUID корня, daily 30, @home, '
+       'без перезаписи) + снимки перед обновлением не больше 7')
+else:
+    fail(f'Timeshift: конфиг в setup-continue = {ts_cfg_ok}, '
+         f'ротация снимков перед обновлением = {ts_snap_ok}')
+
 print()
 print(f'  инфо:   custom_commands — {len(cmds)} команд')
 print(f'Итог: провалов — {fails}')

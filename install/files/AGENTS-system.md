@@ -48,8 +48,11 @@ wdistr — свой дистрибутив на базе Arch Linux: переу�
   - `rc!=0` у `wdistr-timeshift-schedule` (ежечасно) в
     `~/install-log/timeshift-schedule.log` и у
     `wdistr-timeshift-snapshot` (при обновлении) в
-    `~/install-log/timeshift-snapshot.log` — до настройки timeshift-gtk
-    нет конфига, снимки не создаются, обновление идёт дальше (норма);
+    `~/install-log/timeshift-snapshot.log` — нет конфига
+    `/etc/timeshift/timeshift.json` (установка до 2026-12-22 или
+    открыт timeshift-gtk со своей блокировкой): снимки не создаются,
+    обновление идёт дальше. С 2026-12-22 конфиг генерирует
+    setup-continue — ежедневный снимок (хранить 30) с `@home` (норма);
   - `port-routing.service` failed в виртуальной машине — юнит
     привязан к сети реальной машины, безвреден.
 - **Если инициализация завершилась со сбоями — перезагрузка НЕ

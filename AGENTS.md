@@ -219,11 +219,18 @@
   `resolv.conf` и `nsswitch.conf` — `setup-continue` (в arch-chroot
   resolv.conf bind-монтирован). Живая среда ISO остаётся на resolved.
   Детали — `Cards/DNS - Кэш unbound перед resolved.md`.
-- Timeshift (решение 2026-10-13; механика изменена 2026-12-19):
-  конфиг `timeshift.json` в дистрибутив не поставлять — нужны ли снимки
-  и какие, решает пользователь сам (настройка через первый запуск
-  `timeshift-gtk`; конфиг машинозависим — в нём UUID диска).
-  Ежечасный таймер `wdistr-timeshift-check.timer` убран; вместо него
+- Timeshift (решение 2026-10-13; механика изменена 2026-12-19;
+  снимки по умолчанию — 2026-12-22): конфиг `timeshift.json` в
+  install/files не кладётся (машинозависим — в нём UUID диска), а
+  генерируется в `setup-continue` по UUID смонтированного `/mnt`:
+  btrfs-режим, `schedule_daily`, `count_daily=30` (Timeshift ротирует
+  по счётчику, не по дням), `include_btrfs_home_for_backup=true`
+  (снимок включает `@home`, решение пользователя 2026-12-22);
+  существующий файл не перезаписывается (правки из `timeshift-gtk`
+  живут). Свои снимки «перед обновлением» (тег ondemand + `--comments`)
+  Timeshift не ротирует — `wdistr-timeshift-snapshot` держит их не
+  больше 7, удаляя старые сам. Ежечасный таймер
+  `wdistr-timeshift-check.timer` убран; вместо него
   сервис `wdistr-timeshift-snapshot` вызывается перед каждым
   обновлением (`Wants=` в юнитах обновлений и в `wdistr-update start`)
   и делает `timeshift --create --scripted` — снимок-эталон до
