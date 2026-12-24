@@ -15,17 +15,31 @@ set -u
 MARKER="wdistr: перед обновлением"
 KEEP=7
 
+# Версия ядра в описании: снимок несёт свой /boot в @ (перенос
+# 2026-12-19), по описанию видно, какое ядро загрузится из снимка.
+# Источник — установленный пакет linux (его файлы pacman кладёт в /boot),
+# а не uname -r: после обновления ядра до перезагрузки они расходятся,
+# а снимок сохраняет установленное ядро. Нет pacman/пакета — откат на
+# uname -r. MARKER остаётся префиксом описания — по нему ниже
+# отбираются свои снимки при ротации.
+KERNEL="$(pacman -Q linux 2>/dev/null | awk '{print $2}')"
+if [ -z "$KERNEL" ]; then
+    KERNEL="$(uname -r)"
+fi
+COMMENT="$MARKER (ядро $KERNEL)"
+
 USER_HOME="$(getent passwd | awk -F: '$3 >= 1000 && $3 < 65534 { print $6; exit }')"
 LOGDIR="$USER_HOME/install-log"
 LOG="$LOGDIR/timeshift-snapshot.log"
 
 mkdir -p "$LOGDIR"
 echo "== снимок Timeshift: $(date -Is) ==" >>"$LOG"
+echo "  описание: $COMMENT" >>"$LOG"
 # Без настроенного timeshift.json (старые установки до 2026-12-22 —
 # с новым ISO конфиг генерирует setup-continue; или при открытом GUI с
 # AppLock) команда вернёт rc!=0 и ничего не создаст — это остаётся в
 # логе, обновление идёт дальше (решение пользователя 2026-12-19).
-timeshift --create --scripted --comments "$MARKER" >>"$LOG" 2>&1
+timeshift --create --scripted --comments "$COMMENT" >>"$LOG" 2>&1
 echo "  rc=$?" >>"$LOG"
 
 # Ротация своих снимков: оставляем KEEP самых новых. Строка таблицы

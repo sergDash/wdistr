@@ -1218,14 +1218,17 @@ for c in cmds:
             break
 ts_snap_ok = all(x in ts_snap for x in (
     'MARKER="wdistr: перед обновлением"', 'KEEP=7',
+    'pacman -Q linux', 'COMMENT="$MARKER (ядро $KERNEL)"',
+    'timeshift --create --scripted --comments "$COMMENT"',
     'timeshift --list --scripted',
     'timeshift --delete --snapshot "$n" --scripted'))
 if ts_cfg_ok and ts_snap_ok:
     ok('Timeshift: конфиг по умолчанию (UUID корня, daily 30, @home, '
-       'без перезаписи) + снимки перед обновлением не больше 7')
+       'без перезаписи) + снимки перед обновлением не больше 7, '
+       'в описании версия ядра')
 else:
     fail(f'Timeshift: конфиг в setup-continue = {ts_cfg_ok}, '
-         f'ротация снимков перед обновлением = {ts_snap_ok}')
+         f'ротация снимков/версия ядра в описании = {ts_snap_ok}')
 
 print()
 print(f'  инфо:   custom_commands — {len(cmds)} команд')
