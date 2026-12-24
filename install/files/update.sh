@@ -17,6 +17,9 @@ set -u
 USER_HOME="$(getent passwd | awk -F: '$3 >= 1000 && $3 < 65534 { print $6; exit }')"
 LOGDIR="$USER_HOME/install-log"
 TIMERS_ENABLED=0
+# Цепочка обновлений в порядке запуска: снимок Timeshift, затем система →
+# AUR → flatpak (порядок после запуска задан After= в сервисах).
+CHAIN_UNITS="wdistr-timeshift-snapshot.service wdistr-sys-update.service wdistr-aur-update.service wdistr-flatpak-update.service"
 
 usage() {
     echo "использование: wdistr-update [start | timers on|off]" >&2
@@ -97,6 +100,67 @@ show_timers() {
     fi
 }
 
+# Ждём, пока задания цепочки уйдут из очереди systemd. Каждый опрос —
+# отдельное короткое соединение с шиной: daemon-reexec (его делает
+# скриплет пакета systemd при обновлении systemd посреди pacman -Syu,
+# опыт 2026-12-24) рвёт соединение `systemctl start`, ждущего задания,
+# и тот выходит с «D-Bus connection terminated while waiting for jobs» —
+# хотя задания systemd переживают перезапуск. Опрос переживает reexec
+# сам: оборванный запрос повторяется, а не трактуется как «заданий нет».
+wait_chain() {
+    fails=0
+    while :; do
+        jobs="$(systemctl list-jobs --full --no-legend --no-pager 2>/dev/null)"
+        RC_LIST=$?
+        if [ "$RC_LIST" -ne 0 ]; then
+            fails=$((fails + 1))
+            if [ "$fails" -ge 60 ]; then
+                echo "не удалось получить список заданий systemd (list-jobs)" >&2
+                return 1
+            fi
+            sleep 1
+            continue
+        fi
+        fails=0
+        pending=0
+        for unit in $CHAIN_UNITS; do
+            if printf '%s\n' "$jobs" | grep -q " $unit "; then
+                pending=1
+            fi
+        done
+        if [ "$pending" -eq 0 ]; then
+            return 0
+        fi
+        sleep 5
+    done
+}
+
+# Итог юнита — из его состояния в systemd (переживает reexec): юнит
+# должен быть загружен (у несуществующего Result по умолчанию тоже
+# success), Result=success → 0, иначе фактический код выхода
+# ExecMainStatus; если кода нет (timeout и прочие не-выйти исходы) — 1.
+unit_rc() {
+    load="$(systemctl show -p LoadState --value "$1" 2>/dev/null)"
+    if [ "$load" != "loaded" ]; then
+        return 1
+    fi
+    result="$(systemctl show -p Result --value "$1" 2>/dev/null)"
+    if [ -z "$result" ]; then
+        return 1
+    fi
+    if [ "$result" = "success" ]; then
+        return 0
+    fi
+    code="$(systemctl show -p ExecMainStatus --value "$1" 2>/dev/null)"
+    case "$code" in
+        ''|*[!0-9]*) return 1 ;;
+    esac
+    if [ "$code" -eq 0 ]; then
+        return 1
+    fi
+    return "$code"
+}
+
 if [ $# -gt 2 ]; then
     usage
 fi
@@ -123,14 +187,33 @@ case "${1:-}" in
         require_root start
         # Запускаем юниты, а не скрипты напрямую: очередь flock, повтор
         # при сбое и логи остаются теми же, что у таймерного запуска.
-        # systemctl start блокируется до конца последнего юнита цепочки
-        # (Type=oneshot), поэтому после него показаны свежие даты.
+        # --no-block: соединение с systemd живёт только на постановку в
+        # очередь, ожидание идёт опросом list-jobs. Блокирующий
+        # `systemctl start` не годится: он держит соединение, пока ждёт
+        # задания, и при daemon-reexec (обновление systemd посреди
+        # pacman -Syu, опыт 2026-12-24) рвётся с «D-Bus connection
+        # terminated while waiting for jobs» — пульт показывал ложный
+        # rc=1, хотя цепочка шла дальше. Итог юнитов берём из их
+        # состояния (Result, ExecMainStatus), а не из кода возврата
+        # ожидающего клиента.
         echo "обновления: система → AUR → flatpak; логи — $LOGDIR"
-        systemctl start wdistr-timeshift-snapshot.service \
-            wdistr-sys-update.service \
-            wdistr-aur-update.service \
-            wdistr-flatpak-update.service
-        RC=$?
+        systemctl start --no-block $CHAIN_UNITS
+        RC_START=$?
+        if [ "$RC_START" -ne 0 ]; then
+            echo "не удалось поставить цепочку в очередь: rc=$RC_START" >&2
+            exit "$RC_START"
+        fi
+        if ! wait_chain; then
+            exit 1
+        fi
+        RC=0
+        for unit in $CHAIN_UNITS; do
+            unit_rc "$unit"
+            URC=$?
+            if [ "$URC" -ne 0 ] && [ "$RC" -eq 0 ]; then
+                RC="$URC"
+            fi
+        done
         echo "цепочка завершена: rc=$RC"
         show_last
         exit "$RC"
