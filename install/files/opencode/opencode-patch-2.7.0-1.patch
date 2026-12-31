@@ -1,7 +1,7 @@
-From 65ec959bac7a2d9a475ae65535408cac9c27c232 Mon Sep 17 00:00:00 2001
+From e26e6aa92e44323a2fd8d04cb270db7f6019f36e Mon Sep 17 00:00:00 2001
 From: user <user@example.com>
-Date: Fri, 18 Dec 2026 01:12:26 +0300
-Subject: [PATCH] fix(tui): show catalog spend when the provider reports no
+Date: Wed, 30 Dec 2026 00:28:15 +0300
+Subject: [PATCH 1/7] fix(tui): show catalog spend when the provider reports no
  charge
 
 ---
@@ -9,7 +9,7 @@ Subject: [PATCH] fix(tui): show catalog spend when the provider reports no
  1 file changed, 51 insertions(+), 2 deletions(-)
 
 diff --git a/packages/tui/src/feature-plugins/sidebar/context.tsx b/packages/tui/src/feature-plugins/sidebar/context.tsx
-index f355eb0..b91d98c 100644
+index f355eb0c36..b91d98c7f6 100644
 --- a/packages/tui/src/feature-plugins/sidebar/context.tsx
 +++ b/packages/tui/src/feature-plugins/sidebar/context.tsx
 @@ -1,4 +1,5 @@
@@ -85,5 +85,5 @@ index f355eb0..b91d98c 100644
  
    const state = createMemo(() =>
 -- 
-2.56.1
+2.98.0
 

@@ -1,12 +1,19 @@
 #!/usr/bin/fish
 # Сборка OpenCode из тега и установка единственной версией.
 #
-# Версия обязательна: opencode.fish 2.6.7
-# Патчи из ~/bin/opencode-*.patch написаны под v2.6.4 (проверены на v2.6.7) и накладываются после очистки
-# рабочей копии. Опыт 2026-12-12: на теге 2.4.4 первые четыре ложатся, а пятый падает
-# на packages/tui/src/context/data.tsx:24 — там ещё нет transcriptMedia(), вокруг
-# которого строится контекст патча. При смене тега проверять, что git apply проходит
-# для всех файлов, а не только для usage-limits.ts.
+# Версия обязательна: opencode.fish 2.7.0
+# Патчи из ~/bin/opencode-patch-<версия>-<номер>.patch накладываются после очистки
+# рабочей копии. Версия в имени — последний тег, под который серию правили: пока
+# патчи без изменений ложатся на более новые теги, имя серии не меняется, а версию
+# поднимают только вместе с правкой патчей. Сборка берёт самую свежую серию с
+# версией не выше собираемого тега. Родословная серии — v2.6.4, серия 2.6.7
+# проверена на v2.6.7, серия 2.7.0 — на v2.7.0. Опыт 2026-12-12: на теге 2.4.4 первые
+# четыре ложатся, а пятый падает на packages/tui/src/context/data.tsx:24 — там ещё нет
+# transcriptMedia(), вокруг которого строится контекст патча. Опыт 2026-12-30: серия
+# 2.6.7 на v2.7.0 падает в usage-limits.ts — в v2.7.0 переписан разбор входа в Console
+# (SignedOutError). При переходе на новый тег сначала проверять текущую серию; если
+# git apply проходит для всех файлов (а не только для usage-limits.ts), серию не
+# переименовывать, иначе заводить новую с версией тега.
 #
 # Сборка идёт в ~/src/opencode: перед каждым тегом каталог сбрасывается через
 # switch -f и clean -fd, поэтому постоянных правок в нём нет. Готовый бинарник
@@ -56,9 +63,32 @@ git switch -f --detach v$VER; or fail
 git clean -fd; or fail
 
 # Патчи лежат вне репозитория: switch -f и clean сбрасывают рабочую копию,
-# поэтому единственный источник правок — файлы ~/bin/opencode-*.patch.
-for patch in ~/bin/opencode-*.patch
+# поэтому единственный источник правок — файлы ~/bin/opencode-patch-<версия>-*.patch.
+# Версия в имени означает, под какой тег патчи правили в последний раз; для нового
+# тега берётся старшая серия не новее него, пока сама серия не переименована.
+set series_versions
+for patch in ~/bin/opencode-patch-*.patch
     test -e $patch; or continue
+    set match (string match -r 'opencode-patch-([0-9]+\.[0-9]+\.[0-9]+)-[^/]+\.patch$' $patch)
+    if test (count $match) -ge 2
+        set -a series_versions $match[2]
+    end
+end
+if test (count $series_versions) -gt 0
+    set series_versions (printf '%s\n' $series_versions | sort -V -u)
+end
+set chosen ""
+for candidate in $series_versions
+    if printf '%s\n%s\n' $candidate $VER | sort -V -C
+        set chosen $candidate
+    end
+end
+if test -z "$chosen"
+    echo "Нет патчей для версии $VER: нужна серия ~/bin/opencode-patch-<версия>-*.patch с версией не выше $VER" >&2
+    exit 1
+end
+set patches ~/bin/opencode-patch-$chosen-*.patch
+for patch in $patches
     git apply $patch; or fail
 end
 

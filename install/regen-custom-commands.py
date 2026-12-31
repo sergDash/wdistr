@@ -609,6 +609,12 @@ def main() -> None:
         # не меняет и оставляет значения из патча 5). С 2.6.4 ключ
         # берётся из таблицы credential в opencode.db (auth.json больше
         # нет), а не из файла — opencode-peaks.ts читает базу.
+        # С 2026-12-30 (v2.7.0) версия входит в имя файла патча:
+        # opencode-patch-<версия>-<номер>.patch. Версия — последний тег,
+        # под который серию правили; рецепт ищет серии по маске
+        # ~/bin/opencode-patch-*.patch и берёт старшую с версией не выше
+        # собираемого тега (серия 2.6.7 на v2.7.0 не ложится —
+        # переписан usage-limits.ts, поэтому поставляется серия 2.7.0).
         # Переменная U живёт только внутри одной команды: каждая строка
         # custom_commands исполняется отдельным shell
         "U=$(getent passwd | awk -F: '$3>=1000 && $3<65534 {print $1; exit}') && "
@@ -617,10 +623,12 @@ def main() -> None:
                 deliver(FILES / "opencode/opencode.fish", "/home/$U/bin/opencode.fish", "755"),
                 deliver(FILES / "opencode/opencode-peaks.ts", "/home/$U/bin/opencode-peaks.ts", "755"),
                 # патчи — по одной строке на файл: регенератор собирает
-                # шаг циклом, имена фиксированы
+                # шаг циклом, имена фиксированы (серия 2.7.0 — версия в
+                # имени файла, как и в ~/bin рецепта)
                 " && ".join(
                     [
-                        deliver(FILES / f"opencode/opencode-{n}.patch", f"/home/$U/bin/opencode-{n}.patch")
+                        deliver(FILES / f"opencode/opencode-patch-2.7.0-{n}.patch",
+                                f"/home/$U/bin/opencode-patch-2.7.0-{n}.patch")
                         for n in (1, 2, 3, 4, 5, 6, 7)
                     ]
                 ),

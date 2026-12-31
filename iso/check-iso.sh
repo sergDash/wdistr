@@ -933,8 +933,11 @@ else:
     fail(f'first-boot: flatpak-список {len(fp_list)}, не хватает: {missing or "—"}')
 
 # 52. Рецепт opencode в ~/bin первого пользователя (2026-12-04): одна
-# линейка v2 — скрипт сборки и четыре патча, без обёртки. Скрипт обязан
-# брать патчи по маске opencode-*.patch, а шаблон доставки бинарника в
+# линейка v2 — скрипт сборки и патчи, без обёртки. С 2026-12-30 (v2.7.0)
+# патчи — именованные серии opencode-patch-<версия>-<номер>.patch; скрипт
+# обязан искать серии по маске ~/bin/opencode-patch-*.patch и брать старшую
+# не выше собираемого тега (без подходящей — выходить с ошибкой), доставка
+# кладёт семь файлов текущей серии 2.7.0. Шаблон доставки бинарника в
 # setup-continue — покрывать симлинк opencode вместе с opencode-<версия>.
 oc_cmd = [c for c in cmds if '/home/$U/bin/opencode.fish' in c]
 oc_files = {}
@@ -942,20 +945,21 @@ if len(oc_cmd) == 1:
     for b64, dst in re.findall(r"echo '([A-Za-z0-9+/=\n]+)' \| base64 -d > ([^ &]+)", oc_cmd[0]):
         oc_files[dst.rsplit('/', 1)[-1]] = base64.b64decode(b64)
 need = ['opencode.fish', 'opencode-peaks.ts'] + [
-    f'opencode-{n}.patch' for n in range(1, 8)]
+    f'opencode-patch-2.7.0-{n}.patch' for n in range(1, 8)]
 missing_oc = [n for n in need if n not in oc_files]
 recipe = oc_files.get('opencode.fish', b'')
-patches_glob = b'~/bin/opencode-*.patch' in recipe
+patches_glob = b'~/bin/opencode-patch-*.patch' in recipe
+patches_series = b'Нет патчей для версии' in recipe
 no_wrapper = b'opencode2' not in recipe
 bin_glob = '/usr/local/bin/opencode*' in setup
-if not missing_oc and patches_glob and no_wrapper and bin_glob:
-    ok(f'opencode: в ~/bin {len(oc_files)} файлов (рецепт, 7 патчей, opencode-peaks.ts), '
-       f'рецепт берёт opencode-*.patch, обёртки нет, '
-       f'setup-continue копирует /usr/local/bin/opencode*')
+if not missing_oc and patches_glob and patches_series and no_wrapper and bin_glob:
+    ok(f'opencode: в ~/bin {len(oc_files)} файлов (рецепт, 7 патчей серии 2.7.0, '
+       f'opencode-peaks.ts), рецепт берёт серии opencode-patch-*.patch, '
+       f'обёртки нет, setup-continue копирует /usr/local/bin/opencode*')
 else:
     fail(f'opencode: файлов {len(oc_files)}, не хватает {missing_oc or "—"}, '
-         f'маска патчей = {patches_glob}, обёртка отсутствует = {no_wrapper}, '
-         f'шаблон копирования = {bin_glob}')
+         f'маска серий = {patches_glob}, отказ без серии = {patches_series}, '
+         f'обёртка отсутствует = {no_wrapper}, шаблон копирования = {bin_glob}')
 
 # 53. Звук: rtkit в составе, Realtime-портал выключен у клиентов
 # (решение 2026-12-02, второй заход). rtkit 0.14 невиновен: свойства
@@ -1101,7 +1105,7 @@ else:
     fail(f'keyd: ELF в образе = {ktl_elf_img}, ELF в доставке = {ktl_elf_cmd}, '
          f'лишний xorg-конфиг доставлен = {bool(xk_cmds)}')
 
-# 60. Сборка opencode (обновление 2026-12-19, версия 2.6.7 с 2026-12-22): v2.6.3+ встраивает
+# 60. Сборка opencode (обновление 2026-12-19, версия 2.7.0 с 2026-12-31): v2.6.3+ встраивает
 # в CLI Rune Web bundle из packages/desktop/target/web — сборкой
 # scripts/web.ps1 (PowerShell) с wasm-целью Rust и wasm-bindgen ровно
 # версии из Cargo.lock. Зависимости: powershell-bin — в AUR-списке
@@ -1114,10 +1118,10 @@ build_deps_ok = ('rustup' in utils and 'binaryen' in utils
 recipe = oc_files.get('opencode.fish', b'')
 web_ok = b'scripts/web.ps1' in recipe and b'opencode-peaks.ts' in recipe
 if build_deps_ok and web_ok:
-    ok('opencode: сборка 2.6.7 — rustup/binaryen в packages[], '
+    ok('opencode: сборка 2.7.0 — rustup/binaryen в packages[], '
        'powershell-bin в AUR-списке, рецепт зовёт web.ps1 и opencode-peaks.ts')
 else:
-    fail(f'opencode 2.6.7: rustup = {"rustup" in utils}, '
+    fail(f'opencode 2.7.0: rustup = {"rustup" in utils}, '
          f'binaryen = {"binaryen" in utils}, '
          f'powershell-bin в AUR = {"powershell-bin" in aur_list}, '
          f'рецепт: web.ps1 = {b"scripts/web.ps1" in recipe}, '

@@ -1,26 +1,29 @@
-From 10fb80236bbc0ced9532384a12c853963c853217 Mon Sep 17 00:00:00 2001
+From 5f27c9dbb91fb29348ed49ac33f7b0bbb0eb5492 Mon Sep 17 00:00:00 2001
 From: user <user@example.com>
-Date: Fri, 18 Dec 2026 01:12:26 +0300
-Subject: [PATCH] feat(tui): show Go allowance clocks in the sidebar
+Date: Wed, 30 Dec 2026 00:28:33 +0300
+Subject: [PATCH 2/7] feat(tui): show Go allowance clocks in the sidebar
 
 ---
- packages/core/src/usage-limits.ts             |  68 ++++++---
+ packages/core/src/usage-limits.ts             |  74 ++++++----
  .../src/feature-plugins/sidebar/context.tsx   | 129 ++++++++++++++----
- 2 files changed, 146 insertions(+), 51 deletions(-)
+ 2 files changed, 149 insertions(+), 54 deletions(-)
 
 diff --git a/packages/core/src/usage-limits.ts b/packages/core/src/usage-limits.ts
-index 0b35d9a..85a2090 100644
+index 0768be3cc3..79ea2c3475 100644
 --- a/packages/core/src/usage-limits.ts
 +++ b/packages/core/src/usage-limits.ts
-@@ -46,17 +46,34 @@ export const layer = Layer.effect(
+@@ -46,22 +46,39 @@ export const layer = Layer.effect(
      })
  
      const get = Effect.fn("UsageLimits.get")(function* () {
 -      const connection = yield* integrations.connection.active(Integration.ID.make("opencode"))
 -      if (!connection) return undefined
--      const credential = yield* integrations.connection
--        .resolve(connection)
--        .pipe(Effect.mapError((error) => new UnavailableError({ message: error.message })))
+-      const resolved = yield* integrations.connection.resolve(connection).pipe(Effect.result)
+-      if (Result.isFailure(resolved)) {
+-        if (resolved.failure.cause instanceof ConsoleAccess.SignedOutError) return undefined
+-        return yield* new UnavailableError({ message: resolved.failure.message })
+-      }
+-      const credential = resolved.success
 -      if (!credential || credential.type === "external") return undefined
 -      const workspaceID = credential.metadata?.orgID
 -      if (typeof workspaceID !== "string") return undefined
@@ -30,11 +33,14 @@ index 0b35d9a..85a2090 100644
 +      const connection = Effect.fn(function* (id: string) {
 +        const active = yield* integrations.connection.active(Integration.ID.make(id))
 +        if (!active) return undefined
-+        const resolved = yield* integrations.connection
-+          .resolve(active)
-+          .pipe(Effect.orElseSucceed(() => undefined))
-+        if (!resolved || resolved.type === "external") return undefined
-+        return resolved
++        const resolved = yield* integrations.connection.resolve(active).pipe(Effect.result)
++        if (Result.isFailure(resolved)) {
++          if (resolved.failure.cause instanceof ConsoleAccess.SignedOutError) return undefined
++          return yield* new UnavailableError({ message: resolved.failure.message })
++        }
++        const credential = resolved.success
++        if (!credential || credential.type === "external") return undefined
++        return credential
 +      })
 +      const consoleCredential = yield* connection("opencode")
 +      const goCredential = yield* connection("opencode-go")
@@ -42,28 +48,30 @@ index 0b35d9a..85a2090 100644
 +      const workspaceID = consoleCredential?.metadata?.orgID
 +      const workspace = typeof workspaceID === "string" ? workspaceID : undefined
 +      const server = consoleCredential ? ConsoleAccess.server(consoleCredential) : ConsoleAccess.defaultServer
-       const [budgets, go] = yield* Effect.all(
--        [readBudgets(http, server, credential), readGo(http, server, credential, workspaceID)],
+       // Wrap only Go in Effect.result so a Go failure cannot mask Console's Unauthorized sign-out, while a budgets
+       // failure still fails fast and interrupts a slow or stalled Go request.
+       const loaded = yield* Effect.all(
+-        [readBudgets(http, server, credential), Effect.result(readGo(http, server, credential, workspaceID))],
 +        [
-+          consoleCredential && workspace
-+            ? readBudgets(http, server, consoleCredential)
-+            : Effect.succeed([]),
-+          goCredential
-+            ? readGo(http, server, goCredential)
-+            : consoleCredential && workspace
-+              ? readGo(http, server, consoleCredential, workspace)
-+              : Effect.succeed(undefined),
++          consoleCredential && workspace ? readBudgets(http, server, consoleCredential) : Effect.succeed([]),
++          Effect.result(
++            goCredential
++              ? readGo(http, server, goCredential)
++              : consoleCredential && workspace
++                ? readGo(http, server, consoleCredential, workspace)
++                : Effect.succeed(undefined),
++          ),
 +        ],
          { concurrency: 2 },
        ).pipe(
          Effect.timeoutOrElse({
-@@ -64,13 +81,19 @@ export const layer = Layer.effect(
-           orElse: () => Effect.fail(new UnavailableError({ message: "OpenCode Console usage limits timed out" })),
-         }),
-       )
--      if (go !== undefined) yield* announce(workspaceID)
-+      if (!go && budgets.length === 0) return undefined
-+      if (go !== undefined && workspace !== undefined) yield* announce(workspace)
+@@ -76,13 +93,19 @@ export const layer = Layer.effect(
+       }
+       const [budgets, go] = loaded.success
+       if (Result.isFailure(go)) return yield* go.failure
+-      if (go.success !== undefined) yield* announce(workspaceID)
++      if (!go.success && budgets.length === 0) return undefined
++      if (go.success !== undefined && workspace !== undefined) yield* announce(workspace)
        return {
 -        workspace: {
 -          id: workspaceID,
@@ -80,10 +88,10 @@ index 0b35d9a..85a2090 100644
 +                usageURL: `${server}/${workspace}/activity/overview`,
 +              }
 +            : { id: "opencode-go", name: "OpenCode Go", usageURL: "https://opencode.ai/console/go" },
-         ...(go === undefined ? {} : { go }),
+         ...(go.success === undefined ? {} : { go: go.success }),
          budgets,
        }
-@@ -167,15 +190,16 @@ function readGo(
+@@ -184,15 +207,16 @@ function readGo(
    http: HttpClient.HttpClient,
    server: string,
    credential: Credential.Key | Credential.OAuth,
@@ -107,7 +115,7 @@ index 0b35d9a..85a2090 100644
      .pipe(
        Effect.flatMap((response) =>
 diff --git a/packages/tui/src/feature-plugins/sidebar/context.tsx b/packages/tui/src/feature-plugins/sidebar/context.tsx
-index b91d98c..f4ce774 100644
+index b91d98c7f6..f4ce774529 100644
 --- a/packages/tui/src/feature-plugins/sidebar/context.tsx
 +++ b/packages/tui/src/feature-plugins/sidebar/context.tsx
 @@ -1,6 +1,6 @@
@@ -263,5 +271,5 @@ index b91d98c..f4ce774 100644
  }
  
 -- 
-2.56.1
+2.98.0
 

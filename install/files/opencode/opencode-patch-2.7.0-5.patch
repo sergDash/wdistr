@@ -1,7 +1,7 @@
-From d0dcf7551f187401c3ebb91fa4d09a326947d9f7 Mon Sep 17 00:00:00 2001
+From 77f460506831d274f58ae3c33f5a1b9b74e94700 Mon Sep 17 00:00:00 2001
 From: user <user@example.com>
-Date: Fri, 18 Dec 2026 01:12:26 +0300
-Subject: [PATCH] feat(tui): show peak tariff, last request and a spend
+Date: Wed, 30 Dec 2026 00:28:34 +0300
+Subject: [PATCH 5/7] feat(tui): show peak tariff, last request and a spend
  sparkline
 
 ---
@@ -12,10 +12,10 @@ Subject: [PATCH] feat(tui): show peak tariff, last request and a spend
  create mode 100644 packages/tui/src/feature-plugins/sidebar/tariff.ts
 
 diff --git a/packages/tui/src/context/data.tsx b/packages/tui/src/context/data.tsx
-index ddfc119..521fdf3 100644
+index 1c70661718..f0b6aa3aca 100644
 --- a/packages/tui/src/context/data.tsx
 +++ b/packages/tui/src/context/data.tsx
-@@ -24,6 +24,10 @@ export const { use: useData, provider: DataProvider, context: DataContext } = cr
+@@ -28,6 +28,10 @@ export const {
        // Live tool events carry screenshots as inline base64, which open tabs would otherwise hold for the whole run.
        // Read per event, so toggling previews applies to new results without a restart.
        omitToolFileData: () => !transcriptMedia(),
@@ -27,7 +27,7 @@ index ddfc119..521fdf3 100644
      // Turning previews on brings back the screenshots dropped while they were off.
      createEffect(
 diff --git a/packages/tui/src/feature-plugins/sidebar/context.tsx b/packages/tui/src/feature-plugins/sidebar/context.tsx
-index 8a8d46e..adfbdce 100644
+index 8a8d46ef2c..adfbdce790 100644
 --- a/packages/tui/src/feature-plugins/sidebar/context.tsx
 +++ b/packages/tui/src/feature-plugins/sidebar/context.tsx
 @@ -9,12 +9,97 @@ import type {
@@ -397,7 +397,7 @@ index 8a8d46e..adfbdce 100644
        </Show>
 diff --git a/packages/tui/src/feature-plugins/sidebar/tariff.ts b/packages/tui/src/feature-plugins/sidebar/tariff.ts
 new file mode 100644
-index 0000000..1857149
+index 0000000000..759e1cafb5
 --- /dev/null
 +++ b/packages/tui/src/feature-plugins/sidebar/tariff.ts
 @@ -0,0 +1,22 @@
@@ -424,5 +424,5 @@ index 0000000..1857149
 +  // tariff:end
 +}
 -- 
-2.56.1
+2.98.0
 

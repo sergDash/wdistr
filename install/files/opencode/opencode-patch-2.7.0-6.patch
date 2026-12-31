@@ -1,0 +1,61 @@
+From 72ba351e4b845af467401c2cc775476b1b52dba4 Mon Sep 17 00:00:00 2001
+From: user <user@example.com>
+Date: Wed, 30 Dec 2026 00:28:41 +0300
+Subject: [PATCH 6/7] fix(core): read the Go allowance with a workspace-less
+ Console key
+
+---
+ packages/core/src/usage-limits.ts | 20 +++++++++++++-------
+ 1 file changed, 13 insertions(+), 7 deletions(-)
+
+diff --git a/packages/core/src/usage-limits.ts b/packages/core/src/usage-limits.ts
+index 79ea2c3475..dcff55ee08 100644
+--- a/packages/core/src/usage-limits.ts
++++ b/packages/core/src/usage-limits.ts
+@@ -71,12 +71,19 @@ export const layer = Layer.effect(
+       const loaded = yield* Effect.all(
+         [
+           consoleCredential && workspace ? readBudgets(http, server, consoleCredential) : Effect.succeed([]),
+-          Effect.result(
++          // A Console key without a workspace still serves Go: the account holds the allowance there, and
++          // the meters are the only sign of it, so the Go read must not wait for a workspace. A failed read
++          // stays at that level as well, so a refused or unreachable Go endpoint never takes the budgets
++          // down with it; the reason goes to the log.
++          (
+             goCredential
+               ? readGo(http, server, goCredential)
+-              : consoleCredential && workspace
++              : consoleCredential
+                 ? readGo(http, server, consoleCredential, workspace)
+-                : Effect.succeed(undefined),
++                : Effect.succeed(undefined)
++          ).pipe(
++            Effect.tapError((error) => Effect.logWarning("Go usage limits unavailable", { reason: error.message })),
++            Effect.orElseSucceed(() => undefined),
+           ),
+         ],
+         { concurrency: 2 },
+@@ -92,9 +99,8 @@ export const layer = Layer.effect(
+         return yield* loaded.failure
+       }
+       const [budgets, go] = loaded.success
+-      if (Result.isFailure(go)) return yield* go.failure
+-      if (!go.success && budgets.length === 0) return undefined
+-      if (go.success !== undefined && workspace !== undefined) yield* announce(workspace)
++      if (!go && budgets.length === 0) return undefined
++      if (go !== undefined && workspace !== undefined) yield* announce(workspace)
+       return {
+         workspace:
+           consoleCredential && workspace
+@@ -106,7 +112,7 @@ export const layer = Layer.effect(
+                 usageURL: `${server}/${workspace}/activity/overview`,
+               }
+             : { id: "opencode-go", name: "OpenCode Go", usageURL: "https://opencode.ai/console/go" },
+-        ...(go.success === undefined ? {} : { go: go.success }),
++        ...(go === undefined ? {} : { go }),
+         budgets,
+       }
+     })
+-- 
+2.98.0
+
