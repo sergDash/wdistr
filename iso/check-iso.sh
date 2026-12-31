@@ -949,7 +949,7 @@ need = ['opencode.fish', 'opencode-peaks.ts'] + [
 missing_oc = [n for n in need if n not in oc_files]
 recipe = oc_files.get('opencode.fish', b'')
 patches_glob = b'~/bin/opencode-patch-*.patch' in recipe
-patches_series = b'Нет патчей для версии' in recipe
+patches_series = 'Нет патчей для версии'.encode() in recipe
 no_wrapper = b'opencode2' not in recipe
 bin_glob = '/usr/local/bin/opencode*' in setup
 if not missing_oc and patches_glob and patches_series and no_wrapper and bin_glob:
