@@ -211,6 +211,12 @@ if mm:
         payload = base64.b64decode(m.group(1)).decode('utf-8', 'replace')
 checks = {
     'inode/directory=nemo.desktop': 'Nemo-папки',
+    # Браузер по умолчанию — Brave (решение 2027-01-02): четыре типа,
+    # которые читает и ставит Cinnamon «Предпочтительные приложения → Web»
+    'x-scheme-handler/http=brave-browser.desktop': 'Brave-http',
+    'x-scheme-handler/https=brave-browser.desktop': 'Brave-https',
+    'text/html=brave-browser.desktop': 'Brave-html',
+    'application/xhtml+xml=brave-browser.desktop': 'Brave-xhtml',
     'message/rfc822=org.mozilla.Thunderbird.desktop': 'Thunderbird',
     'image/png=viewnior.desktop': 'Viewnior',
     # webp — формат веб-изображений, по умолчанию открывался браузером
@@ -244,7 +250,7 @@ checks = {
 }
 missing = [name for key, name in checks.items() if key not in payload]
 if len(mm) == 1 and not missing:
-    ok(f'mimeapps.list: Nemo/Thunderbird/Viewnior/WordCraft/GridCraft/Okular/VSCodium/VectorCraft(.ai,.eps)/drawio/mpv-папки/xarchiver-архивы')
+    ok(f'mimeapps.list: Nemo/Brave-веб/Thunderbird/Viewnior/WordCraft/GridCraft/Okular/VSCodium/VectorCraft(.ai,.eps)/drawio/mpv-папки/xarchiver-архивы')
 else:
     fail(f'mimeapps.list: команд {len(mm)}, отсутствует: {missing or "—"}')
 
@@ -293,7 +299,8 @@ else:
 
 # 12. AUR-список first-boot: свежие добавления на месте (emote — 2026-10-15,
 # beekeeper-studio — 2026-10-15, craft-пакеты — 2026-10-16,
-# drawio-desktop-bin — 2026-10-23); список уходит в образ base64-командой
+# drawio-desktop-bin — 2026-10-23, brave-bin — 2027-01-02); список уходит
+# в образ base64-командой
 fb = [c for c in cmds if '/usr/local/bin/wdistr-first-boot' in c]
 fb_payload = ''
 if fb:
@@ -304,10 +311,10 @@ m = re.search(r'AUR_PACKAGES="\n(.*?)\n"', fb_payload, re.S)
 aur_list = m.group(1).split() if m else []
 missing = [p for p in ('emote', 'beekeeper-studio', 'photocraft',
                        'vectorcraft', 'wordcraft', 'gridcraft',
-                       'drawio-desktop-bin')
+                       'drawio-desktop-bin', 'brave-bin')
            if p not in aur_list]
 if not missing and len(aur_list) >= 15:
-    ok(f'first-boot: AUR-список — {len(aur_list)} пакетов, emote/beekeeper/craft/drawio входят')
+    ok(f'first-boot: AUR-список — {len(aur_list)} пакетов, emote/beekeeper/craft/drawio/brave входят')
 else:
     fail(f'first-boot: AUR-список пакетов {len(aur_list)}, не хватает: {missing or "—"}')
 

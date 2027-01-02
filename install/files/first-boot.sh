@@ -164,8 +164,11 @@ fi
 #    sha256 в PKGBUILD) помечает FAILED, но остальные дособираются;
 #    при таймерном повторе --needed пропускает стоящее и добирает
 #    только упавшее.
+#    brave-bin — браузер по умолчанию (решение 2027-01-02, дефолт в
+#    xdg-mimeapps.list): готовый бинарник с GitHub-релизов, сборки нет.
 AUR_PACKAGES="
 amneziavpn-bin
+brave-bin
 vscodium-bin
 jstest-gtk-git
 protonup-qt

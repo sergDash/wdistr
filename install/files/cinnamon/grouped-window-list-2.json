@@ -362,12 +362,12 @@
         "type": "generic",
         "default": [
             "nemo.desktop",
-            "firefox.desktop",
+            "brave-browser.desktop",
             "org.gnome.Terminal.desktop"
         ],
         "value": [
             "nemo.desktop",
-            "firefox.desktop",
+            "brave-browser.desktop",
             "org.gnome.Terminal.desktop"
         ]
     },

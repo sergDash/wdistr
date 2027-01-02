@@ -265,7 +265,7 @@
 - Граница базового набора закрыта (подтверждение пользователя
   2026-10-18): в ISO (`packages[]`) — всё из родных репозиториев Arch
   (служебный состав, рабочий стол, приложения); после первого запуска —
-  список AUR (21 пакет, цикл в first-boot) и flatpak (5 позиций —
+  список AUR (22 пакета, цикл в first-boot) и flatpak (5 позиций —
   только проблемные: steam, whatsie, dash, xmind, keet). Новая программа —
   по приоритету источников: родной репозиторий → packages[] (ценой
   пересборки ISO), AUR → список first-boot, flatpak — если нет ни там,
@@ -314,6 +314,17 @@
   рабочими. Обёртка — `install/files/update.sh` → `/usr/local/bin/wdistr-update`
   (755), проверка №61 в `iso/check-iso.sh`, порядок — карточка
   `Cards/Расписание - Ручной запуск обновлений.md`.
+- Браузер по умолчанию — Brave (решение 2027-01-02): в разрешённый
+  AUR-список первого запуска добавлен `brave-bin` — в официальных
+  репозиториях Arch Brave нет, `brave-bin` реппак официального
+  zip-релиза с GitHub (сборки нет, epoch 1); в AUR-списке первым после
+  `amneziavpn-bin`. Дефолт прописан в `install/files/xdg-mimeapps.list`:
+  `x-scheme-handler/http|https`, `text/html`, `application/xhtml+xml` →
+  `brave-browser.desktop` — те же четыре типа ставит Cinnamon
+  «Предпочтительные приложения → Web» (cs_default.py); в закреплённых
+  `grouped-window-list` firefox заменён на brave-browser. Firefox
+  остаётся в `packages[]` вторым браузером. Проверки mimeapps и
+  AUR-списка в `iso/check-iso.sh` дополнены.
 - Открытых пунктов, требующих согласования перед реализацией, НЕТ
   (обновлено 2026-10-18: закрыты граница состава, AppImage-менеджер,
   менеджер «всё в одном»; multilib и автообновление AUR реализованы).
