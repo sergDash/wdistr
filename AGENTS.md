@@ -320,7 +320,9 @@
   zip-релиза с GitHub (сборки нет, epoch 1); в AUR-списке первым после
   `amneziavpn-bin`. Дефолт прописан в `install/files/xdg-mimeapps.list`:
   `x-scheme-handler/http|https`, `text/html`, `application/xhtml+xml` →
-  `brave-browser.desktop` — те же четыре типа ставит Cinnamon
+  `brave-browser.desktop;firefox.desktop` (список mime-apps: GIO берёт
+  первый установленный — до прихода brave-bin из AUR ссылки открывает
+  Firefox, после Brave) — те же четыре типа ставит Cinnamon
   «Предпочтительные приложения → Web» (cs_default.py); в закреплённых
   `grouped-window-list` firefox заменён на brave-browser. Firefox
   остаётся в `packages[]` вторым браузером. Проверки mimeapps и

@@ -213,10 +213,10 @@ checks = {
     'inode/directory=nemo.desktop': 'Nemo-папки',
     # Браузер по умолчанию — Brave (решение 2027-01-02): четыре типа,
     # которые читает и ставит Cinnamon «Предпочтительные приложения → Web»
-    'x-scheme-handler/http=brave-browser.desktop': 'Brave-http',
-    'x-scheme-handler/https=brave-browser.desktop': 'Brave-https',
-    'text/html=brave-browser.desktop': 'Brave-html',
-    'application/xhtml+xml=brave-browser.desktop': 'Brave-xhtml',
+    'x-scheme-handler/http=brave-browser.desktop;firefox.desktop': 'Brave-http',
+    'x-scheme-handler/https=brave-browser.desktop;firefox.desktop': 'Brave-https',
+    'text/html=brave-browser.desktop;firefox.desktop': 'Brave-html',
+    'application/xhtml+xml=brave-browser.desktop;firefox.desktop': 'Brave-xhtml',
     'message/rfc822=org.mozilla.Thunderbird.desktop': 'Thunderbird',
     'image/png=viewnior.desktop': 'Viewnior',
     # webp — формат веб-изображений, по умолчанию открывался браузером
